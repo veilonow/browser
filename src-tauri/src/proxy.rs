@@ -122,21 +122,38 @@ pub fn upsert_dedup(mut entry: ProxyEntry) -> Result<ProxyEntry> {
 
 pub const VEILO_NOTE: &str = "From your Veilo account";
 
-/// Adds or refreshes the account's Veilo connections, matched by server address so a
-/// rotated key or id updates the existing entry (and its profile bindings) in place.
-pub fn sync_veilo(links: &[String]) -> Result<(usize, usize)> {
+/// One exit location of the account, as veilonow.io lists it.
+#[derive(Debug, Clone, Deserialize)]
+pub struct VeiloLink {
+    pub name: String,
+    #[serde(default)]
+    pub country: String,
+    pub link: String,
+}
+
+/// The user id inside a vless:// link; each Veilo location has its own.
+fn vless_user(link: &str) -> Option<String> {
+    url::Url::parse(link.trim()).ok().map(|u| u.username().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Adds or refreshes the account's Veilo locations, matched by their user id so a
+/// rotated server key updates the existing entry (and its profile bindings) in place.
+pub fn sync_veilo(links: &[VeiloLink]) -> Result<(usize, usize)> {
     let mut s = load()?;
     let (mut added, mut updated) = (0, 0);
-    for link in links {
-        let Some(mut e) = vless_entry(link) else { continue };
-        e.name = format!("Veilo · {}", e.name.trim_start_matches("Veilo").trim_start_matches([' ', '-', '·']));
+    for l in links {
+        let Some(mut e) = vless_entry(&l.link) else { continue };
+        e.name = format!("Veilo · {}", l.name);
+        e.country = l.country.clone();
         e.notes = VEILO_NOTE.into();
+        let user = vless_user(&e.link);
         if let Some(slot) = s.proxies.iter_mut().find(|p| {
-            p.kind == ProxyKind::Vless && p.notes == VEILO_NOTE && p.host == e.host && p.port == e.port
+            p.kind == ProxyKind::Vless && p.notes == VEILO_NOTE && vless_user(&p.link) == user
         }) {
-            if slot.link != e.link || slot.name != e.name {
+            if slot.link != e.link || slot.name != e.name || slot.country != e.country {
                 slot.link = e.link;
                 slot.name = e.name;
+                slot.country = e.country;
                 updated += 1;
             }
         } else {
@@ -955,20 +972,24 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         std::env::set_var("VEILO_QA_CONFIG_ROOT", &root);
 
-        let link = |pbk: &str| vec![format!(
-            "vless://id1@de.veilonow.io:443?type=tcp&security=reality&pbk={pbk}&sni=a.com#Veilo%20Germany"
-        )];
-        assert_eq!(sync_veilo(&link("k1")).unwrap(), (1, 0));
+        // Two locations on the same server, told apart only by their user id.
+        let links = |pbk: &str| vec![
+            VeiloLink { name: "Germany".into(), country: "DE".into(), link: format!(
+                "vless://id-de@vpn.veilonow.io:443?type=tcp&security=reality&pbk={pbk}&sni=a.com#x") },
+            VeiloLink { name: "USA".into(), country: "US".into(), link: format!(
+                "vless://id-us@vpn.veilonow.io:443?type=tcp&security=reality&pbk={pbk}&sni=a.com#x") },
+        ];
+        assert_eq!(sync_veilo(&links("k1")).unwrap(), (2, 0));
         let first = list().unwrap();
-        assert_eq!(sync_veilo(&link("k1")).unwrap(), (0, 0));
-        assert_eq!(sync_veilo(&link("k2")).unwrap(), (0, 1));
+        assert_eq!(sync_veilo(&links("k1")).unwrap(), (0, 0));
+        assert_eq!(sync_veilo(&links("k2")).unwrap(), (0, 2));
         let after = list().unwrap();
 
         std::env::remove_var("VEILO_QA_CONFIG_ROOT");
         let _ = std::fs::remove_dir_all(&root);
-        assert_eq!(after.len(), 1);
-        assert_eq!(after[0].id, first[0].id);
-        assert_eq!(after[0].name, "Veilo · Germany");
-        assert!(after[0].link.contains("pbk=k2"));
+        assert_eq!(after.len(), 2);
+        assert_eq!(after.iter().map(|p| p.id.clone()).collect::<Vec<_>>(), first.iter().map(|p| p.id.clone()).collect::<Vec<_>>());
+        assert_eq!((after[1].name.as_str(), after[1].country.as_str()), ("Veilo · USA", "US"));
+        assert!(after.iter().all(|p| p.link.contains("pbk=k2")));
     }
 }

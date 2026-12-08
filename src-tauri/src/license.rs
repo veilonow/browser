@@ -268,10 +268,8 @@ pub async fn sync_veilo_proxies() -> Result<VeiloSync> {
     if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
         bail!(e.to_string());
     }
-    let links: Vec<String> = v["links"]
-        .as_array()
-        .map(|a| a.iter().filter_map(|l| l.as_str().map(String::from)).collect())
-        .unwrap_or_default();
+    let links: Vec<crate::proxy::VeiloLink> =
+        serde_json::from_value(v["links"].clone()).context("Unexpected reply from veilonow.io")?;
     let (added, updated) = crate::proxy::sync_veilo(&links)?;
     let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
     Ok(VeiloSync {

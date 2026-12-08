@@ -17,8 +17,9 @@ SOCKS5 proxy.
   - Proxies that need a username and password go through a built-in local relay,
     because the engine cannot authenticate to a proxy on its own.
   - QUIC and non-proxied UDP are off, so WebRTC cannot leak the real IP.
-- **Veilo connections**: **Proxies → Veilo proxies** adds the VLESS connections
-  from your Veilo account. You can also paste any `vless://` link. Each profile
+- **Veilo connections**: **Proxies → Veilo proxies** adds one VLESS connection
+  per exit location your Veilo package allows, so each profile can exit from a
+  different country at the same time, all sharing the package's data. You can also paste any `vless://` link. Each profile
   runs them through a bundled [Xray-core](https://github.com/XTLS/Xray-core)
   (MPL-2.0), which the app downloads on first use and checks against a pinned
   SHA-256.
