@@ -38,8 +38,12 @@ jobs:
       - run: cargo test --lib
         working-directory: src-tauri
 
+      # The cargo cache restores target/, including installers of earlier versions.
       - name: Build installer (unsigned)
-        run: npx tauri build --bundles msi
+        shell: bash
+        run: |
+          rm -rf src-tauri/target/release/bundle
+          npx tauri build --bundles msi
 
       - uses: actions/upload-artifact@v4
         with:
