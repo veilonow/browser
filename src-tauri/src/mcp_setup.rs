@@ -8,10 +8,6 @@ use std::path::{Path, PathBuf};
 /// MCP source files compiled into the BrProxies executable.
 const EMBEDDED_MCP_FILES: &[(&str, &str)] = &[
     ("index.js", include_str!("../../mcp/index.js")),
-    (
-        "account-keeper-tools.js",
-        include_str!("../../mcp/account-keeper-tools.js"),
-    ),
     ("package.json", include_str!("../../mcp/package.json")),
     ("README.md", include_str!("../../mcp/README.md")),
 ];
@@ -30,23 +26,4 @@ pub async fn download_mcp(dir: &Path) -> Result<PathBuf> {
     let dest = dir.join("mcp");
     write_embedded_mcp(&dest)?;
     Ok(dest)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn embedded_bundle_contains_account_keeper_tools() {
-        let root = std::env::temp_dir().join(format!("brproxies-mcp-test-{}", uuid::Uuid::new_v4()));
-        let dest = root.join("mcp");
-
-        write_embedded_mcp(&dest).unwrap();
-
-        let index = std::fs::read_to_string(dest.join("index.js")).unwrap();
-        let tools = std::fs::read_to_string(dest.join("account-keeper-tools.js")).unwrap();
-        assert!(index.contains("registerAccountKeeperTools"));
-        assert!(tools.contains("account_keeper_create_job"));
-        let _ = std::fs::remove_dir_all(root);
-    }
 }
