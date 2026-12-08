@@ -7,6 +7,7 @@ mod cookies;
 #[cfg(windows)]
 mod dpapi;
 mod fingerprints;
+mod gpu_override;
 mod launch;
 mod license;
 mod mcp_setup;

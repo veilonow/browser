@@ -32,6 +32,10 @@ cd android_manager && pytest     # Android manager sidecar
     site's `browser-api.php?action=pubkey`. Set `VEILO_ACCOUNT_API` to test against
     a local copy of the shop.
   - `launch.rs` builds the command line.
+  - `gpu_override.rs`: the engine spoofs GPU strings on Linux only, so on Windows
+    and macOS each profile loads a generated extension (`<user-data-dir>/veilo-profile-ext`)
+    that reports a seed-picked card for `UNMASKED_VENDOR/RENDERER_WEBGL`; WebGPU is off
+    there. Manual check: `VEILO_GPU_EXT_OUT=/dir cargo test --lib -- --ignored write_sample_extension`.
   - `fingerprints.rs` holds the built-in device presets and user imports.
   - `api.rs` is the local HTTP API, `127.0.0.1:40325`, JWT.
   - `profile.rs`, `proxy.rs`, `cookies.rs`, `store.rs` (config dir `veilo-browser`).

@@ -89,17 +89,31 @@ const SPOOF_SWITCHES: &[(&str, &str)] = &[
     ("webgl", "gpu"),
 ];
 
-/// Fingerprint switches for a stored profile whose "auto" fields are already resolved.
-pub fn fingerprint_args(cfg: &Map<String, Value>, profile_id: &str) -> Vec<String> {
-    let seed = cfg
-        .get("engine")
+/// The seed a profile runs with: its stored engine seed, else derived from its id.
+pub fn seed_of(cfg: &Map<String, Value>, profile_id: &str) -> u32 {
+    cfg.get("engine")
         .and_then(|e| e.get("seed"))
         .and_then(Value::as_u64)
         .and_then(|s| u32::try_from(s).ok())
-        .unwrap_or_else(|| profile_seed(profile_id));
+        .unwrap_or_else(|| profile_seed(profile_id))
+}
+
+/// "windows" / "macos" / "linux" for the profile's navigator.platform.
+pub fn platform_of(cfg: &Map<String, Value>) -> Option<&'static str> {
+    str_at(cfg, &["navigator", "platform"]).and_then(engine_platform)
+}
+
+/// True unless the profile switched the WebGL noise to "real".
+pub fn gpu_spoofing_on(cfg: &Map<String, Value>) -> bool {
+    cfg.get("noise").and_then(|n| n.get("webgl")).and_then(|n| n.get("enabled")).and_then(Value::as_bool) != Some(false)
+}
+
+/// Fingerprint switches for a stored profile whose "auto" fields are already resolved.
+pub fn fingerprint_args(cfg: &Map<String, Value>, profile_id: &str) -> Vec<String> {
+    let seed = seed_of(cfg, profile_id);
     let mut args = vec![format!("--fingerprint={seed}")];
 
-    if let Some(p) = str_at(cfg, &["navigator", "platform"]).and_then(engine_platform) {
+    if let Some(p) = platform_of(cfg) {
         args.push(format!("--fingerprint-platform={p}"));
     }
     if let Some(v) = str_at(cfg, &["navigator", "platform_version"]) {
