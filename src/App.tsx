@@ -4250,7 +4250,7 @@ function VersionPill() {
     }
     const ok = await confirmModal({
       title: `Update to ${info.latest}`,
-      message: "Veilo Browser downloads the update, closes any running profiles, installs it and opens again. Windows may ask for permission to install.",
+      message: "Veilo Browser downloads the update and closes any running profiles. Windows then asks for permission to install — choose Yes — and the app opens again when it is done.",
       buttons: [{ label: "Later", value: false }, { label: "Update now", value: true, primary: true }],
     });
     if (ok !== true) return;

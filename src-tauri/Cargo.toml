@@ -1,6 +1,6 @@
 [package]
 name = "veilo-browser"
-version = "0.1.8"
+version = "0.1.9"
 description = "Veilo Browser - antidetect browser for Veilo proxies"
 authors = ["Veilo"]
 license = "MIT"
@@ -63,4 +63,8 @@ windows-sys = { version = "0.59", features = [
     "Win32_Foundation",            # HLOCAL + LocalFree live here in 0.59
     "Win32_Security_Cryptography", # CryptProtectData / CryptUnprotectData
     "Win32_Storage_FileSystem",    # MoveFileExW atomic replacement
+    "Win32_UI_Shell",              # ShellExecuteExW "runas" for the app updater
+    "Win32_UI_WindowsAndMessaging", # SW_SHOWNORMAL
+    "Win32_System_Threading",      # GetProcessId
+    "Win32_System_Registry",       # HKEY field of SHELLEXECUTEINFOW
 ] }

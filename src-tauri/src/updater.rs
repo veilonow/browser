@@ -172,22 +172,51 @@ async fn install(app: &tauri::AppHandle) -> Result<()> {
     Ok(())
 }
 
+/// Asks for elevation while the app still has the foreground (a UAC prompt raised by a
+/// background helper only blinks in the taskbar), then leaves a helper that reopens the
+/// app once msiexec has finished. msiexec writes its log next to the installer.
 #[cfg(windows)]
 fn run_installer_then_relaunch(msi: &std::path::Path) -> Result<()> {
+    use std::os::windows::ffi::OsStrExt;
     use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::Threading::GetProcessId;
+    use windows_sys::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    let wide = |s: &std::ffi::OsStr| s.encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let log = msi.with_extension("log");
+    let params = format!("/i \"{}\" /passive /norestart /L*v \"{}\"", msi.display(), log.display());
+    let verb = wide("runas".as_ref());
+    let file = wide("msiexec.exe".as_ref());
+    let args = wide(params.as_ref());
+
+    let pid = unsafe {
+        let mut info: SHELLEXECUTEINFOW = std::mem::zeroed();
+        info.cbSize = std::mem::size_of::<SHELLEXECUTEINFOW>() as u32;
+        info.fMask = SEE_MASK_NOCLOSEPROCESS;
+        info.lpVerb = verb.as_ptr();
+        info.lpFile = file.as_ptr();
+        info.lpParameters = args.as_ptr();
+        info.nShow = SW_SHOWNORMAL;
+        if ShellExecuteExW(&mut info) == 0 {
+            bail!("The update was cancelled or Windows did not allow it to install");
+        }
+        let pid = GetProcessId(info.hProcess);
+        CloseHandle(info.hProcess);
+        pid
+    };
+
     let exe = std::env::current_exe()?;
-    // Wait for msiexec (it shows its own progress and the UAC prompt), then start the app again.
-    let ps_quote = |p: &std::path::Path| p.display().to_string().replace('\'', "''");
     let script = format!(
-        "Start-Sleep -Seconds 2; Start-Process msiexec.exe -ArgumentList '/i \"{}\" /passive /norestart' -Wait; Start-Process '{}'",
-        ps_quote(msi),
-        ps_quote(&exe)
+        "while (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ Start-Sleep -Seconds 1 }}; Start-Process '{}'",
+        exe.display().to_string().replace('\'', "''")
     );
     std::process::Command::new("powershell.exe")
-        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &script])
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", &script])
         .creation_flags(0x0000_0008 | 0x0800_0000) // DETACHED_PROCESS | CREATE_NO_WINDOW
         .spawn()
-        .context("Could not start the installer")?;
+        .context("Could not schedule the restart after the update")?;
     Ok(())
 }
 
