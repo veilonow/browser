@@ -103,13 +103,15 @@ async fn accept_socks5(client: &mut TcpStream) -> Result<Target> {
 
     let mut req = [0u8; 4];
     client.read_exact(&mut req).await?;
+    // Read the whole request before any reply: closing with unread bytes sends a
+    // TCP reset, and Windows then drops the reply we already wrote.
+    let addr = read_addr(client, req[3]).await?;
+    let port = client.read_u16().await?;
     if req[1] != 1 {
         // Only CONNECT: UDP stays off so nothing can leave outside the proxy.
         client.write_all(&[5, 7, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
         bail!("unsupported SOCKS5 command {}", req[1]);
     }
-    let addr = read_addr(client, req[3]).await?;
-    let port = client.read_u16().await?;
     Ok(Target { atyp: req[3], addr, port })
 }
 
