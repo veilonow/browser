@@ -417,6 +417,14 @@ pub fn enrich_new_config(
     }
 }
 
+/// "Profile N" with the lowest N no existing profile uses.
+pub fn next_profile_name(taken: &[String]) -> String {
+    (1..)
+        .map(|n| format!("Profile {n}"))
+        .find(|c| !taken.iter().any(|t| t.eq_ignore_ascii_case(c)))
+        .unwrap_or_default()
+}
+
 /// Core of `profile_save` callable without Tauri context; `enrich=false` stores verbatim.
 pub fn save_profile_core(
     window: Option<&tauri::WebviewWindow>,
@@ -424,6 +432,15 @@ pub fn save_profile_core(
     enrich: bool,
 ) -> Result<profile::ProfileMeta, String> {
     let mut payload = payload;
+    if let Some(obj) = payload.as_object_mut() {
+        let blank = obj.get("name").and_then(|v| v.as_str()).is_none_or(|s| s.trim().is_empty());
+        if blank {
+            let taken: Vec<String> = profile::list_all()
+                .map(|l| l.into_iter().map(|p| p.name).collect())
+                .unwrap_or_default();
+            obj.insert("name".into(), Value::String(next_profile_name(&taken)));
+        }
+    }
 
     let is_new = payload
         .get("_meta")
@@ -1054,4 +1071,16 @@ pub fn run() {
         })
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod naming_tests {
+    use super::next_profile_name;
+
+    #[test]
+    fn picks_lowest_free_number() {
+        let taken = vec!["Profile 1".to_string(), "profile 3".to_string(), "shop".to_string()];
+        assert_eq!(next_profile_name(&taken), "Profile 2");
+        assert_eq!(next_profile_name(&[]), "Profile 1");
+    }
 }

@@ -1513,7 +1513,10 @@ function BrowsersView() {
   };
 
   const newProfile = async () => {
-    setDraft(defaultForm());
+    const taken = new Set(profiles.map((p) => p.name.toLowerCase()));
+    let n = 1;
+    while (taken.has(`profile ${n}`)) n++;
+    setDraft({ ...defaultForm(), name: `Profile ${n}` });
     setExpanded("__new__");
   };
 

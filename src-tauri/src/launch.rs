@@ -63,6 +63,10 @@ pub async fn launch_profile(
     let mut cmd = tokio::process::Command::new(&bin);
     cmd.args(crate::engine::fingerprint_args(&raw, profile_id));
     cmd.arg(format!("--user-data-dir={}", udd.display()));
+    // Window title shows the profile, so several open profiles can be told apart.
+    if let Some(name) = stored.config.get("name").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+        cmd.arg(format!("--window-name={}", name.trim()));
+    }
     cmd.arg("--no-first-run");
     cmd.arg("--no-default-browser-check");
     // Fixed OSCrypt keys so cookies.rs can read and write the cookie store.
