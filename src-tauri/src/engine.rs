@@ -4,7 +4,9 @@
 use serde_json::{Map, Value};
 
 /// Upstream release tag; bump together with the archive digests below.
-pub const ENGINE_VERSION: &str = "150.0.7871.186";
+/// Not 150.0.7871.186: its renderer crashes on canvas/WebGL pixel readback whenever
+/// --fingerprint is set (adryfish/fingerprint-chromium#94, #104).
+pub const ENGINE_VERSION: &str = "148.0.7778.215";
 
 pub struct EngineArchive {
     pub file: &'static str,
@@ -18,16 +20,16 @@ pub struct EngineArchive {
 pub fn host_archive() -> Option<EngineArchive> {
     #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
     return Some(EngineArchive {
-        file: "ungoogled-chromium_150.0.7871.186-1.1_windows_x64.zip",
-        sha256: "4d549c326e51ebbabf562fd365eb5380d9d4a81200da2c60f075c688d9a77e03",
-        top_dir: "ungoogled-chromium_150.0.7871.186-1.1_windows_x64",
+        file: "ungoogled-chromium_148.0.7778.215-1.1_windows_x64.zip",
+        sha256: "9ef3f471b7a6641b4224532522b29141ce3746e27d55788d88e2fd951f362579",
+        top_dir: "ungoogled-chromium_148.0.7778.215-1.1_windows_x64",
         exe: "chrome.exe",
     });
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     return Some(EngineArchive {
-        file: "ungoogled-chromium-150.0.7871.186-1-x86_64_linux.tar.xz",
-        sha256: "48eff860053efd9ad498d51370f0a1f59f983df39c02a72ad2a8682cdead4055",
-        top_dir: "ungoogled-chromium-150.0.7871.186-1-x86_64_linux",
+        file: "ungoogled-chromium-148.0.7778.215-1-x86_64_linux.tar.xz",
+        sha256: "70d239830332e5820aa34dfcb284161cac0429eee25da642830afe04bda717f4",
+        top_dir: "ungoogled-chromium-148.0.7778.215-1-x86_64_linux",
         exe: "chrome",
     });
     #[allow(unreachable_code)]

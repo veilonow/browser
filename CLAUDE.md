@@ -43,7 +43,9 @@ cd android_manager && pytest     # Android manager sidecar
 
 - Bumping the engine means changing `ENGINE_VERSION` and every archive's `file`,
   `sha256` and `top_dir` together; the same goes for `XRAY_VERSION` and its digests.
-  Verify the digest against the GitHub release.
+  Verify the digest against the GitHub release, and before shipping a new engine
+  load a page that calls canvas `getImageData`/`toDataURL` and WebGL `readPixels`
+  with `--fingerprint=<seed>`: 150.0.7871.186 crashes the tab there (upstream #94).
 - The engine's flags have no geolocation, media-device, screen or WebRTC-mode
   controls. Don't add editor fields that nothing passes to the engine.
 - Keep the MIT notice in `LICENSE` and the fingerprint-chromium BSD-3 credit in
