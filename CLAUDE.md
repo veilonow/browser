@@ -23,6 +23,10 @@ cd android_manager && pytest     # Android manager sidecar
     cannot carry credentials, so proxies that need a username and password go
     through it. The relay lives as long as the browser process (`process.rs`
     `Tracker::track`).
+  - `xray.rs` downloads the pinned Xray-core (sha256-checked) and turns a vless://
+    link into a local SOCKS5 inbound. `tunnel.rs` picks relay, Xray or nothing for a
+    profile's proxy; the tunnel lives as long as the browser. Live check:
+    `cargo test --lib -- --ignored xray_e2e`.
   - `license.rs` signs in to veilonow.io (`browser-api.php`) and checks the signed
     license (ECDSA P-256) before every launch. `LICENSE_KEY_SPKI` must match the
     site's `browser-api.php?action=pubkey`. Set `VEILO_ACCOUNT_API` to test against
@@ -38,7 +42,8 @@ cd android_manager && pytest     # Android manager sidecar
 ## Rules
 
 - Bumping the engine means changing `ENGINE_VERSION` and every archive's `file`,
-  `sha256` and `top_dir` together. Verify the digest against the GitHub release.
+  `sha256` and `top_dir` together; the same goes for `XRAY_VERSION` and its digests.
+  Verify the digest against the GitHub release.
 - The engine's flags have no geolocation, media-device, screen or WebRTC-mode
   controls. Don't add editor fields that nothing passes to the engine.
 - Keep the MIT notice in `LICENSE` and the fingerprint-chromium BSD-3 credit in

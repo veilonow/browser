@@ -41,7 +41,7 @@ impl Tracker {
         profile_id: String,
         mut child: Child,
         temporary: bool,
-        relay: Option<crate::relay::Relay>,
+        tunnel: Option<crate::tunnel::Tunnel>,
     ) -> u32 {
         let pid = child.id().unwrap_or(0);
         let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(1);
@@ -63,8 +63,8 @@ impl Tracker {
         // Graceful path flushes session state so next launch skips the restore prompt.
         let started_at = Instant::now();
         tokio::spawn(async move {
-            // Owned by this task so the proxy relay lives exactly as long as the browser.
-            let _relay = relay;
+            // Owned by this task so the proxy tunnel lives exactly as long as the browser.
+            let _tunnel = tunnel;
             tokio::select! {
                 _ = child.wait() => {}
                 _ = rx.recv() => {

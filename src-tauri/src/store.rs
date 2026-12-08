@@ -67,11 +67,11 @@ pub fn android_manager_config_path() -> Result<PathBuf> {
 }
 
 #[cfg(all(test, debug_assertions))]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
+    pub(crate) static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn debug_qa_config_root_override_is_used() {

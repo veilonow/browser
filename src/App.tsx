@@ -222,13 +222,24 @@ type ActionRunResult = {
 type ProxyEntry = {
   id: string;
   name: string;
-  kind: "socks5" | "http" | "https";
+  kind: "socks5" | "http" | "https" | "vless";
   host: string;
   port: number;
   username: string;
   password: string;
   country: string;
   notes: string;
+  /** vless:// share link when kind is "vless". */
+  link?: string;
+};
+
+type VeiloSync = {
+  added: number;
+  updated: number;
+  total: number;
+  active: boolean;
+  buy_url: string;
+  manage_url: string;
 };
 type Settings = {
   browser_path: string | null;
@@ -2945,6 +2956,7 @@ function ProxiesView() {
     const targets = proxies.filter((p) => proxySel.has(p.id));
     if (targets.length === 0) return;
     const lines = targets.map((p) => {
+      if (p.kind === "vless") return p.link ?? "";
       const auth = p.username || p.password ? `${p.username}:${p.password}@` : "";
       const base = `${p.kind}://${auth}${p.host}:${p.port}`;
       const tag = p.country ? `  # country=${p.country}` : "";
@@ -2968,6 +2980,26 @@ function ProxiesView() {
     } catch (e) { toast.err("Import failed: " + String(e)); }
   };
 
+  // Pull the signed-in account's Veilo connections into the list.
+  const syncVeilo = async () => {
+    try {
+      const r = await invoke<VeiloSync>("account_veilo_proxies");
+      reload();
+      if (r.total === 0) {
+        if ((await confirmModal({
+          title: "No Veilo connection yet",
+          message: "This account has no Veilo proxy plan. Buy a data package on veilonow.io and come back here.",
+          buttons: [{ label: "Later", value: false }, { label: "Open veilonow.io", value: true, primary: true }],
+        })) === true) openUrl(r.buy_url).catch(() => {});
+        return;
+      }
+      toast.ok(r.added || r.updated
+        ? `Veilo: ${r.added} added, ${r.updated} updated`
+        : "Veilo connections are up to date");
+      if (!r.active) toast.info("Your Veilo plan has ended or run out of data — renew on veilonow.io");
+    } catch (e) { toast.err(String(e)); }
+  };
+
   return (
     <section className="page">
       <Topbar crumbs={["Workspace", "Proxies"]} search={search} onSearch={setSearch} />
@@ -2989,7 +3021,8 @@ function ProxiesView() {
           <button className="btn-ghost danger" onClick={deleteFailedVisible} disabled={testingAll || failedVisibleProxies.length === 0} title="Delete proxies with failed TCP test in the current filtered list">
             <Icon.Trash /> Delete failed{failedVisibleProxies.length > 0 ? ` (${failedVisibleProxies.length})` : ""}
           </button>
-          <button className="btn-ghost" onClick={bulkImportClipboard} title="Import proxies from the clipboard"><Icon.Download /> Import</button>
+          <button className="btn-ghost" onClick={syncVeilo} title="Add the Veilo connections from your account">Veilo proxies</button>
+          <button className="btn-ghost" onClick={bulkImportClipboard} title="Import proxies (or vless:// links) from the clipboard"><Icon.Download /> Import</button>
           <button className="btn-primary" onClick={() => setBulkOpen(true)}>+ New proxy</button>
         </div>
       </div>
@@ -3529,6 +3562,16 @@ host:8080               # no auth
   );
 }
 
+/** Host and port from a vless:// link, for the list columns; Xray reads the link itself. */
+function vlessAddress(link: string): { host: string; port: number } {
+  try {
+    const u = new URL(link.trim());
+    return { host: u.hostname.replace(/^\[|\]$/g, ""), port: Number(u.port) || 443 };
+  } catch {
+    return { host: "", port: 443 };
+  }
+}
+
 function ProxyEditor({ initial, onClose }: { initial: ProxyEntry; onClose: () => void }) {
   const [p, setP] = useState<ProxyEntry>(initial);
   const save = async () => {
@@ -3552,10 +3595,14 @@ function ProxyEditor({ initial, onClose }: { initial: ProxyEntry; onClose: () =>
               <span className="lbl">Type</span>
               <select value={p.kind} onChange={(e) => setP({ ...p, kind: e.target.value as ProxyEntry["kind"] })}>
                 <option value="socks5">SOCKS5</option><option value="http">HTTP</option><option value="https">HTTPS</option>
+                <option value="vless">VLESS link</option>
               </select>
             </label>
             <Field label="Country" value={p.country} onChange={(v: string) => setP({ ...p, country: v })} />
           </div>
+          {p.kind === "vless" ? (
+            <Field label="vless:// link" value={p.link ?? ""} mono onChange={(v: string) => setP({ ...p, ...vlessAddress(v), link: v })} />
+          ) : (<>
           <div className="form-row">
             <Field label="Host" value={p.host} onChange={(v: string) => setP({ ...p, host: v })} />
             <NumField label="Port" value={p.port} onChange={(v) => setP({ ...p, port: v as any })} />
@@ -3564,6 +3611,7 @@ function ProxyEditor({ initial, onClose }: { initial: ProxyEntry; onClose: () =>
             <Field label="Username" value={p.username} onChange={(v: string) => setP({ ...p, username: v })} />
             <Field label="Password" value={p.password} onChange={(v: string) => setP({ ...p, password: v })} type="password" />
           </div>
+          </>)}
         </div>
         <footer className="dialog-foot">
           <button className="btn-ghost" onClick={onClose}>Cancel</button>

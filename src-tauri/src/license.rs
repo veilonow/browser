@@ -242,6 +242,48 @@ pub async fn refresh() -> Result<AccountStatus> {
     Ok(status())
 }
 
+#[derive(Debug, Serialize)]
+pub struct VeiloSync {
+    pub added: usize,
+    pub updated: usize,
+    pub total: usize,
+    pub active: bool,
+    pub buy_url: String,
+    pub manage_url: String,
+}
+
+/// Pulls the account's Veilo connections into the proxy list.
+pub async fn sync_veilo_proxies() -> Result<VeiloSync> {
+    let token = load().token.context("Sign in first")?;
+    let resp = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .build()?
+        .post(format!("{}?action=proxies", api_base()))
+        .bearer_auth(&token)
+        .json(&serde_json::json!({ "token": token }))
+        .send()
+        .await
+        .context("Could not reach veilonow.io")?;
+    let v: serde_json::Value = resp.json().await.context("Unexpected reply from veilonow.io")?;
+    if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
+        bail!(e.to_string());
+    }
+    let links: Vec<String> = v["links"]
+        .as_array()
+        .map(|a| a.iter().filter_map(|l| l.as_str().map(String::from)).collect())
+        .unwrap_or_default();
+    let (added, updated) = crate::proxy::sync_veilo(&links)?;
+    let s = |k: &str| v[k].as_str().unwrap_or_default().to_string();
+    Ok(VeiloSync {
+        added,
+        updated,
+        total: links.len(),
+        active: v["active"].as_bool().unwrap_or(false),
+        buy_url: s("buy_url"),
+        manage_url: s("manage_url"),
+    })
+}
+
 pub async fn logout() -> Result<AccountStatus> {
     let mut f = load();
     if let Some(token) = f.token.take() {

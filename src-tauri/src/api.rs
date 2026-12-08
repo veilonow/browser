@@ -534,6 +534,7 @@ async fn add_proxy(Json(body): Json<AddProxyReq>) -> ApiResult {
             password: body.password.clone().unwrap_or_default(),
             country: String::new(),
             notes: String::new(),
+            link: String::new(),
         }
     };
     // metadata overrides (applied to parsed entries too).

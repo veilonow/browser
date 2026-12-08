@@ -46,9 +46,19 @@ pub async fn launch_profile(
         .and_then(|pid| proxy::get(pid).ok().flatten())
         .or_else(|| stored.meta.inline_proxy.clone());
 
+    // Credentials and VLESS go through a local listener the engine can use; the
+    // geo lookup for "auto" timezone/language goes through it too.
+    let (engine_proxy, tunnel) = match bound_proxy.as_ref() {
+        Some(p) => {
+            let (local, t) = crate::tunnel::open(p).await?;
+            (Some(local), t)
+        }
+        None => (None, None),
+    };
+
     let mut raw = stored.config.clone();
     raw.remove("_meta");
-    resolve_auto_fields(&mut raw, bound_proxy.as_ref()).await;
+    resolve_auto_fields(&mut raw, engine_proxy.as_ref()).await;
 
     let mut cmd = tokio::process::Command::new(&bin);
     cmd.args(crate::engine::fingerprint_args(&raw, profile_id));
@@ -64,21 +74,10 @@ pub async fn launch_profile(
         cmd.arg("--hide-crash-restore-bubble");
     }
 
-    // The engine cannot pass proxy credentials, so those go through a local relay.
-    let mut relay = None;
-    if let Some(p) = bound_proxy.as_ref() {
-        let server = if crate::relay::needs_relay(p) {
-            let r = crate::relay::start(p.clone()).await?;
-            let arg = r.proxy_server_arg();
-            relay = Some(r);
-            arg
-        } else {
-            p.to_proxy_server_arg()
-        };
-        cmd.arg(format!("--proxy-server={server}"));
+    if let Some(p) = engine_proxy.as_ref() {
+        cmd.arg(format!("--proxy-server={}", p.to_proxy_server_arg()));
         // QUIC cannot ride an HTTP or SOCKS5 CONNECT tunnel; keep all traffic on TCP.
         cmd.arg("--disable-quic");
-        eprintln!("[launcher] proxy {}:{} (relay={})", p.host, p.port, relay.is_some());
     }
 
     // CDP: port=0 makes Chrome pick free port and write DevToolsActivePort.
@@ -100,7 +99,7 @@ pub async fn launch_profile(
         cmd.creation_flags(0x08000000);
     }
     let child = cmd.spawn().context("spawn browser engine")?;
-    let pid = Tracker::shared().track(profile_id.to_string(), child, stored.meta.temporary, relay);
+    let pid = Tracker::shared().track(profile_id.to_string(), child, stored.meta.temporary, tunnel);
 
     profile::touch_launched(profile_id, None)?;
 

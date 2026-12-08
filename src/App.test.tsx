@@ -110,6 +110,22 @@ describe("ProxiesView", () => {
     vi.unstubAllGlobals();
   });
 
+  it("offers the shop when the account has no Veilo connection", async () => {
+    const base = mocks.invoke.getMockImplementation()!;
+    mocks.invoke.mockImplementation(async (command: string, args?: unknown) =>
+      command === "account_veilo_proxies"
+        ? { added: 0, updated: 0, total: 0, active: false, buy_url: "https://veilonow.io/#pricing", manage_url: "" }
+        : base(command, args));
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Proxies" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Veilo proxies" }));
+
+    expect(await screen.findByText("No Veilo connection yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open veilonow.io" }));
+    const { openUrl } = await import("@tauri-apps/plugin-opener");
+    await vi.waitFor(() => expect(openUrl).toHaveBeenCalledWith("https://veilonow.io/#pricing"));
+  });
+
   it("shows the latest TCP latency in its own column", async () => {
     render(<App />);
 

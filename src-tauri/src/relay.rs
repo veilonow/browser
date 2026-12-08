@@ -15,12 +15,6 @@ pub struct Relay {
     task: tokio::task::JoinHandle<()>,
 }
 
-impl Relay {
-    pub fn proxy_server_arg(&self) -> String {
-        format!("socks5://{}", self.addr)
-    }
-}
-
 impl Drop for Relay {
     fn drop(&mut self) {
         self.task.abort();
@@ -136,6 +130,7 @@ async fn dial(up: &ProxyEntry, target: &Target) -> Result<TcpStream> {
     match up.kind {
         ProxyKind::Socks5 => socks5_connect(&mut s, up, target).await?,
         ProxyKind::Http | ProxyKind::Https => http_connect(&mut s, up, target).await?,
+        ProxyKind::Vless => bail!("VLESS links go through Xray, not the relay"),
     }
     Ok(s)
 }
@@ -223,6 +218,7 @@ mod tests {
             password: "s3cret".into(),
             country: String::new(),
             notes: String::new(),
+            link: String::new(),
         }
     }
 

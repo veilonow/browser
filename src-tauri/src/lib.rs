@@ -15,6 +15,8 @@ mod profile;
 mod engine;
 mod proxy;
 mod relay;
+mod tunnel;
+mod xray;
 mod runtime;
 mod settings;
 mod store;
@@ -911,6 +913,11 @@ async fn account_refresh() -> Result<license::AccountStatus, String> {
 }
 
 #[tauri::command]
+async fn account_veilo_proxies() -> Result<license::VeiloSync, String> {
+    license::sync_veilo_proxies().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 async fn account_logout() -> Result<license::AccountStatus, String> {
     license::logout().await.map_err(|e| format!("{e:#}"))
 }
@@ -1000,6 +1007,7 @@ pub fn run() {
             account_login,
             account_refresh,
             account_logout,
+            account_veilo_proxies,
         ])
         .setup(|app| {
             let _ = APP_HANDLE.set(app.handle().clone());

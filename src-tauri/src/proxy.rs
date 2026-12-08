@@ -12,6 +12,8 @@ pub enum ProxyKind {
     Socks5,
     Http,
     Https,
+    /// Veilo connection; `link` holds the vless:// share link, run through Xray.
+    Vless,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,6 +34,9 @@ pub struct ProxyEntry {
     /// Free-form note.
     #[serde(default)]
     pub notes: String,
+    /// Share link for kind = vless.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub link: String,
 }
 
 impl ProxyEntry {
@@ -41,6 +46,8 @@ impl ProxyEntry {
             ProxyKind::Socks5 => "socks5",
             ProxyKind::Http => "http",
             ProxyKind::Https => "https",
+            // Never passed to the engine directly; tunnel::open fronts it with Xray.
+            ProxyKind::Vless => "socks5",
         };
         let host_port = format!("{}:{}", self.host, self.port);
         if self.username.is_empty() && self.password.is_empty() {
@@ -113,6 +120,34 @@ pub fn upsert_dedup(mut entry: ProxyEntry) -> Result<ProxyEntry> {
     Ok(entry)
 }
 
+pub const VEILO_NOTE: &str = "From your Veilo account";
+
+/// Adds or refreshes the account's Veilo connections, matched by server address so a
+/// rotated key or id updates the existing entry (and its profile bindings) in place.
+pub fn sync_veilo(links: &[String]) -> Result<(usize, usize)> {
+    let mut s = load()?;
+    let (mut added, mut updated) = (0, 0);
+    for link in links {
+        let Some(mut e) = vless_entry(link) else { continue };
+        e.name = format!("Veilo · {}", e.name.trim_start_matches("Veilo").trim_start_matches([' ', '-', '·']));
+        e.notes = VEILO_NOTE.into();
+        if let Some(slot) = s.proxies.iter_mut().find(|p| {
+            p.kind == ProxyKind::Vless && p.notes == VEILO_NOTE && p.host == e.host && p.port == e.port
+        }) {
+            if slot.link != e.link || slot.name != e.name {
+                slot.link = e.link;
+                slot.name = e.name;
+                updated += 1;
+            }
+        } else {
+            s.proxies.push(e);
+            added += 1;
+        }
+    }
+    save(&s)?;
+    Ok((added, updated))
+}
+
 pub fn delete(id: &str) -> Result<()> {
     let mut s = load()?;
     s.proxies.retain(|p| p.id != id);
@@ -135,6 +170,10 @@ pub async fn probe(entry: &ProxyEntry) -> Result<u128> {
     use tokio::net::TcpStream;
     use tokio::time::{timeout, Duration, Instant};
 
+    if entry.kind == ProxyKind::Vless {
+        let t = crate::xray::start(&entry.link).await?;
+        return Box::pin(probe(&crate::tunnel::local_socks(t.addr))).await;
+    }
     let started = Instant::now();
     let addr = format!("{}:{}", entry.host, entry.port);
     let mut stream = timeout(Duration::from_secs(8), TcpStream::connect(&addr))
@@ -173,6 +212,7 @@ pub async fn probe(entry: &ProxyEntry) -> Result<u128> {
                 }
             }
         }
+        ProxyKind::Vless => anyhow::bail!("VLESS is probed through Xray"),
         ProxyKind::Http | ProxyKind::Https => {
             // CONNECT with Basic auth; read until CRLFCRLF to avoid clipping headers.
             use base64::{engine::general_purpose::STANDARD, Engine as _};
@@ -237,7 +277,31 @@ pub fn parse_bulk(text: &str, default_kind: ProxyKind) -> Vec<ProxyEntry> {
     out
 }
 
+/// A vless:// share link as a proxy entry; the link itself is what Xray runs.
+pub fn vless_entry(link: &str) -> Option<ProxyEntry> {
+    crate::xray::vless_outbound(link).ok()?;
+    let u = url::Url::parse(link.trim()).ok()?;
+    let host = u.host_str()?.trim_start_matches('[').trim_end_matches(']').to_string();
+    let port = u.port()?;
+    let name = crate::xray::link_name(link);
+    Some(ProxyEntry {
+        id: uuid::Uuid::new_v4().to_string(),
+        name: if name.is_empty() { format!("VLESS {host}") } else { name },
+        kind: ProxyKind::Vless,
+        host,
+        port,
+        username: String::new(),
+        password: String::new(),
+        country: String::new(),
+        notes: String::new(),
+        link: link.trim().to_string(),
+    })
+}
+
 fn parse_one(line: &str, default_kind: &ProxyKind) -> Option<ProxyEntry> {
+    if line.starts_with("vless://") {
+        return vless_entry(line);
+    }
     // Optional trailing `# country=US note=foo`.
     let (main, comment) = match line.find('#') {
         Some(i) => (line[..i].trim(), Some(line[i + 1..].trim())),
@@ -294,6 +358,7 @@ fn parse_one(line: &str, default_kind: &ProxyKind) -> Option<ProxyEntry> {
         password: pass,
         country,
         notes,
+        link: String::new(),
     })
 }
 
@@ -475,6 +540,10 @@ pub async fn geo_check_via(
     entry: Option<&ProxyEntry>,
     provider_override: Option<String>,
 ) -> Result<GeoInfo> {
+    if let Some(e) = entry.filter(|e| e.kind == ProxyKind::Vless) {
+        let t = crate::xray::start(&e.link).await?;
+        return Box::pin(geo_check_via(Some(&crate::tunnel::local_socks(t.addr)), provider_override)).await;
+    }
     let provider = provider_override
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| {
@@ -494,7 +563,7 @@ pub async fn geo_check_via(
     let mut builder = reqwest::Client::builder().timeout(std::time::Duration::from_secs(8));
     if let Some(entry) = entry {
         let scheme = match entry.kind {
-            ProxyKind::Socks5 => "socks5h", // DNS via proxy
+            ProxyKind::Socks5 | ProxyKind::Vless => "socks5h", // DNS via proxy
             ProxyKind::Http => "http",
             ProxyKind::Https => "https",
         };
@@ -872,5 +941,34 @@ pub fn country_to_timezone(cc: &str) -> &'static str {
         "SA" => "Asia/Riyadh",
         "AE" => "Asia/Dubai",
         _ => "UTC",
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn veilo_sync_updates_rotated_link_in_place() {
+        let _g = crate::store::tests::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("veilo-sync-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::env::set_var("VEILO_QA_CONFIG_ROOT", &root);
+
+        let link = |pbk: &str| vec![format!(
+            "vless://id1@de.veilonow.io:443?type=tcp&security=reality&pbk={pbk}&sni=a.com#Veilo%20Germany"
+        )];
+        assert_eq!(sync_veilo(&link("k1")).unwrap(), (1, 0));
+        let first = list().unwrap();
+        assert_eq!(sync_veilo(&link("k1")).unwrap(), (0, 0));
+        assert_eq!(sync_veilo(&link("k2")).unwrap(), (0, 1));
+        let after = list().unwrap();
+
+        std::env::remove_var("VEILO_QA_CONFIG_ROOT");
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(after.len(), 1);
+        assert_eq!(after[0].id, first[0].id);
+        assert_eq!(after[0].name, "Veilo · Germany");
+        assert!(after[0].link.contains("pbk=k2"));
     }
 }
