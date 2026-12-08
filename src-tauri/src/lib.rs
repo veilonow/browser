@@ -16,6 +16,7 @@ mod engine;
 mod proxy;
 mod relay;
 mod tunnel;
+mod updater;
 mod xray;
 mod runtime;
 mod settings;
@@ -1002,7 +1003,8 @@ pub fn run() {
             mcp_download,
             runtime::runtime_status,
             runtime::runtime_install,
-            runtime::launcher_update_check,
+            updater::launcher_update_check,
+            updater::launcher_update_install,
             account_status,
             account_login,
             account_refresh,

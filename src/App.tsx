@@ -4224,28 +4224,54 @@ type RtUpdate = {
   latest: string | null;
   update_available: boolean;
   release_url: string | null;
+  can_install: boolean;
 };
 
 function VersionPill() {
   const [info, setInfo] = useState<RtUpdate | null>(null);
+  const [pct, setPct] = useState<number | null>(null);
   useEffect(() => {
     invoke<RtUpdate>("launcher_update_check").then(setInfo).catch(() => {});
+    const un = listen<{ received: number; total: number }>("update:progress", (e) => {
+      const { received, total } = e.payload;
+      setPct(total > 0 ? Math.floor((received * 100) / total) : 0);
+    });
+    return () => { un.then((f) => f()); };
   }, []);
-  const open = () => {
-    if (info?.release_url) openUrl(info.release_url).catch(() => {});
+
+  const click = async () => {
+    if (!info?.update_available) return;
+    if (!info.can_install) {
+      if (info.release_url) openUrl(info.release_url).catch(() => {});
+      return;
+    }
+    const ok = await confirmModal({
+      title: `Update to ${info.latest}`,
+      message: "Veilo Browser downloads the update, closes any running profiles, installs it and opens again. Windows may ask for permission to install.",
+      buttons: [{ label: "Later", value: false }, { label: "Update now", value: true, primary: true }],
+    });
+    if (ok !== true) return;
+    setPct(0);
+    try {
+      await invoke("launcher_update_install");
+    } catch (e) {
+      setPct(null);
+      toast.err(String(e));
+    }
   };
-  const clickable = !!info?.release_url;
+
+  const busy = pct !== null;
   return (
     <button
       type="button"
       className={`version-pill ${info?.update_available ? "update-available" : ""}`}
-      onClick={open}
-      disabled={!clickable}
+      onClick={click}
+      disabled={!info?.update_available || busy}
       title={
         info?.update_available
-          ? `New release ${info.latest} is available — click to open the Releases page.`
+          ? `Version ${info.latest} is available — click to ${info.can_install ? "install it" : "open the download page"}.`
           : info
-          ? `Running ${info.current}${info.latest ? `, GitHub: ${info.latest}` : ""}`
+          ? `Running ${info.current}`
           : "Checking for updates…"
       }
     >
@@ -4255,10 +4281,12 @@ function VersionPill() {
           Veilo Browser v{info?.current ?? "..."}
         </div>
         <div className="version-pill-sub">
-          {info === null
+          {busy
+            ? `Downloading update… ${pct}%`
+            : info === null
             ? "checking for updates…"
             : info.update_available
-            ? `Update available → ${info.latest}`
+            ? `Update available → ${info.latest} · click to install`
             : info.latest
             ? "up to date"
             : "offline"}
