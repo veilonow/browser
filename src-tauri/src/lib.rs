@@ -148,14 +148,19 @@ pub(crate) fn randomize_platform_version(payload: &mut serde_json::Map<String, V
         .and_then(|n| n.get("platform"))
         .and_then(|v| v.as_str())
         .unwrap_or("");
+    let pin = payload.get("pin").cloned().unwrap_or(Value::Null);
     let pool: &[&str] = match platform {
         "macOS" => MACOS_PLATFORM_VERSIONS,
+        // "win11" presets must not draw Windows 10's "10.0.0".
+        "Windows" if pin["os"] == "win11" => &WINDOWS_PLATFORM_VERSIONS[1..],
         "Windows" => WINDOWS_PLATFORM_VERSIONS,
         "Linux" => LINUX_PLATFORM_VERSIONS,
         _ => return,
     };
-    let pick_idx = (uuid::Uuid::new_v4().as_bytes()[0] as usize) % pool.len();
-    let version = pool[pick_idx].to_string();
+    let version = match pin["platform_version"].as_str() {
+        Some(v) => v.to_string(),
+        None => pool[(uuid::Uuid::new_v4().as_bytes()[0] as usize) % pool.len()].to_string(),
+    };
 
     if let Some(nav) = payload.get_mut("navigator").and_then(|v| v.as_object_mut()) {
         nav.insert("platform_version".into(), Value::String(version.clone()));
@@ -251,11 +256,22 @@ fn host_ram_bucket_gb() -> u32 {
 
 /// Pick (hardware_concurrency, device_memory): Mac → curated table, Win/Linux → host-bracketed.
 pub(crate) fn randomize_hardware(payload: &mut serde_json::Map<String, Value>) {
-    let model = payload
-        .get("_meta")
-        .and_then(|m| m.get("gpu_preset_id"))
-        .and_then(|v| v.as_str())
-        .unwrap_or("");
+    // A preset can pin exact hardware (premium devices) or the Mac model it describes.
+    if let (Some(c), Some(m)) = (
+        payload.get("pin").and_then(|p| p["hardware_concurrency"].as_u64()),
+        payload.get("pin").and_then(|p| p["device_memory"].as_u64()),
+    ) {
+        if let Some(nav) = payload.get_mut("navigator").and_then(|v| v.as_object_mut()) {
+            nav.insert("hardware_concurrency".into(), Value::from(c));
+            nav.insert("device_memory".into(), Value::from(m));
+        }
+        return;
+    }
+    let pinned_model = payload.get("pin").and_then(|p| p["model"].as_str()).map(String::from);
+    let model_id = pinned_model.or_else(|| {
+        payload.get("_meta").and_then(|m| m.get("gpu_preset_id")).and_then(|v| v.as_str()).map(String::from)
+    }).unwrap_or_default();
+    let model = model_id.as_str();
     let platform = payload
         .get("navigator")
         .and_then(|n| n.get("platform"))
@@ -937,6 +953,11 @@ async fn account_veilo_proxies() -> Result<license::VeiloSync, String> {
 }
 
 #[tauri::command]
+async fn account_premium_fingerprints() -> Result<license::PremiumSync, String> {
+    license::sync_premium().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 async fn account_logout() -> Result<license::AccountStatus, String> {
     license::logout().await.map_err(|e| format!("{e:#}"))
 }
@@ -1028,6 +1049,7 @@ pub fn run() {
             account_refresh,
             account_logout,
             account_veilo_proxies,
+            account_premium_fingerprints,
         ])
         .setup(|app| {
             let _ = APP_HANDLE.set(app.handle().clone());
@@ -1083,5 +1105,29 @@ mod naming_tests {
         let taken = vec!["Profile 1".to_string(), "profile 3".to_string(), "shop".to_string()];
         assert_eq!(next_profile_name(&taken), "Profile 2");
         assert_eq!(next_profile_name(&[]), "Profile 1");
+    }
+}
+
+#[cfg(test)]
+mod pin_tests {
+    use super::*;
+
+    #[test]
+    fn pins_override_randomisation() {
+        let mut p = serde_json::json!({
+            "navigator": { "platform": "Windows" },
+            "pin": { "platform_version": "10.0.0", "hardware_concurrency": 12, "device_memory": 16 }
+        }).as_object().unwrap().clone();
+        randomize_platform_version(&mut p);
+        randomize_hardware(&mut p);
+        assert_eq!(p["navigator"]["platform_version"], "10.0.0");
+        assert_eq!((p["navigator"]["hardware_concurrency"].as_u64(), p["navigator"]["device_memory"].as_u64()), (Some(12), Some(16)));
+
+        for _ in 0..50 {
+            let mut w = serde_json::json!({ "navigator": { "platform": "Windows" }, "pin": { "os": "win11" } })
+                .as_object().unwrap().clone();
+            randomize_platform_version(&mut w);
+            assert_ne!(w["navigator"]["platform_version"], "10.0.0");
+        }
     }
 }

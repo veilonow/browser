@@ -72,10 +72,12 @@ pub async fn launch_profile(
     // The engine spoofs GPU strings only on Linux; elsewhere a profile extension does it,
     // and WebGPU (which would report the real adapter) is switched off.
     if !cfg!(target_os = "linux") && crate::engine::gpu_spoofing_on(&raw) {
-        let (vendor, renderer) = crate::gpu_override::gpu_for(
+        // A preset's own card (Mac models, premium devices) wins over the seed's pick.
+        let pinned = raw.get("gpu").and_then(|g| Some((g["vendor"].as_str()?, g["renderer"].as_str()?)));
+        let (vendor, renderer) = pinned.unwrap_or_else(|| crate::gpu_override::gpu_for(
             crate::engine::seed_of(&raw, profile_id),
             crate::engine::platform_of(&raw),
-        );
+        ));
         let ext = crate::gpu_override::write_extension(&udd, vendor, renderer)?;
         cmd.arg(format!("--load-extension={}", ext.display()));
         cmd.arg("--disable-features=WebGPU");

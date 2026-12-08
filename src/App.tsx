@@ -3667,6 +3667,22 @@ function FingerprintsView() {
     } catch (e) { toast.err(String(e)); }
   };
 
+  const getPremium = async () => {
+    try {
+      const r = await invoke<{ added: number; owned: number; available: number; shop_url: string }>("account_premium_fingerprints");
+      reload();
+      if (r.owned === 0) {
+        if ((await confirmModal({
+          title: "No premium fingerprints yet",
+          message: `There are ${r.available} premium devices in the Veilo shop, paid from your wallet.`,
+          buttons: [{ label: "Later", value: false }, { label: "Open the shop", value: true, primary: true }],
+        })) === true) openUrl(r.shop_url).catch(() => {});
+        return;
+      }
+      toast.ok(r.added ? `Added ${r.added} premium fingerprint${r.added === 1 ? "" : "s"}` : `All ${r.owned} premium fingerprints are here`);
+    } catch (e) { toast.err(String(e)); }
+  };
+
   return (
     <section className="page">
       <Topbar crumbs={["Library", "Fingerprints"]} search="" onSearch={() => {}} />
@@ -3687,12 +3703,14 @@ function FingerprintsView() {
             <Icon.Folder /> Library folder
           </button>
           <button className="btn-ghost" onClick={importJsonFile}><Icon.Folder /> Import from file</button>
-          <button className="btn-primary" onClick={() => setImporterOpen(true)}>+ Paste JSON</button>
+          <button className="btn-ghost" onClick={() => openUrl("https://veilonow.io/fingerprints.php").catch(() => {})}>Shop premium</button>
+          <button className="btn-primary" onClick={getPremium}>Get my premium fingerprints</button>
         </div>
       </div>
       <p className="muted small" style={{ marginBottom: 14 }}>
-        These FingerprintConfig snapshots populate the <strong>GPU</strong> select in the profile editor.
-        Import your own from any working Veilo Browser profile JSON to expand the list.
+        Free device presets plus any premium fingerprints you bought on veilonow.io. Pick one in the
+        profile editor's <strong>Device preset</strong>. Premium ones copy a real computer, with its own
+        graphics card, CPU and Windows version.
       </p>
       {items.length === 0 ? (
         <div className="empty">Library is empty — click "Import from file" or "Paste JSON".</div>

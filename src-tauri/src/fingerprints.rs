@@ -42,32 +42,88 @@ fn path_for(id: &str) -> Result<PathBuf> {
     Ok(store::fingerprints_dir()?.join(format!("{id}.json")))
 }
 
-/// (id, label, platform, brand). Mac ids match the hardware table in lib.rs.
-const BUILTIN: &[(&str, &str, &str, &str)] = &[
-    ("win-chrome", "Windows · Chrome", "Windows", "Chrome"),
-    ("win-edge", "Windows · Edge", "Windows", "Edge"),
-    ("mac-m3-pro-mbp14", "macOS · Chrome", "macOS", "Chrome"),
-    ("linux-chrome", "Linux · Chrome", "Linux", "Chrome"),
+/// Mac models: (id matching lib.rs mac_hw_configs, display name, Apple chip).
+const MAC_MODELS: &[(&str, &str, &str)] = &[
+    ("mac-m1-air13", "MacBook Air 13 (M1)", "Apple M1"),
+    ("mac-m1-mbp13", "MacBook Pro 13 (M1)", "Apple M1"),
+    ("mac-m1-imac24", "iMac 24 (M1)", "Apple M1"),
+    ("mac-m1-pro-mbp14", "MacBook Pro 14 (M1 Pro)", "Apple M1 Pro"),
+    ("mac-m2-air13", "MacBook Air 13 (M2)", "Apple M2"),
+    ("mac-m2-air15", "MacBook Air 15 (M2)", "Apple M2"),
+    ("mac-m2-pro-mbp14", "MacBook Pro 14 (M2 Pro)", "Apple M2 Pro"),
+    ("mac-m2-pro-mbp16", "MacBook Pro 16 (M2 Pro)", "Apple M2 Pro"),
+    ("mac-m3-air13", "MacBook Air 13 (M3)", "Apple M3"),
+    ("mac-m3-air15", "MacBook Air 15 (M3)", "Apple M3"),
+    ("mac-m3-imac24", "iMac 24 (M3)", "Apple M3"),
+    ("mac-m3-pro-mbp14", "MacBook Pro 14 (M3 Pro)", "Apple M3 Pro"),
+    ("mac-m3-max-mbp16", "MacBook Pro 16 (M3 Max)", "Apple M3 Max"),
+    ("mac-m4-air13", "MacBook Air 13 (M4)", "Apple M4"),
+    ("mac-m4-mbp14", "MacBook Pro 14 (M4)", "Apple M4"),
+    ("mac-m4-imac24", "iMac 24 (M4)", "Apple M4"),
+    ("mac-m4-pro-mbp14", "MacBook Pro 14 (M4 Pro)", "Apple M4 Pro"),
+    ("mac-m4-pro-mbp16", "MacBook Pro 16 (M4 Pro)", "Apple M4 Pro"),
 ];
 
+const BRANDS: &[&str] = &["Chrome", "Edge", "Opera", "Vivaldi"];
+
+/// The free library. Ids of the original four presets are kept so old profiles resolve.
+/// `pin` fixes what enrich_new_config would otherwise randomize; `gpu` is the card the
+/// profile reports on Windows/macOS hosts (gpu_override.rs).
 fn builtin_entries() -> Vec<LibraryEntry> {
-    BUILTIN
-        .iter()
-        .map(|(id, label, platform, brand)| LibraryEntry {
-            id: id.to_string(),
-            label: label.to_string(),
+    let mut out = Vec::new();
+    let mut push = |id: String, label: String, platform: &str, brand: &str, gpu: String, extra: Value| {
+        let mut payload = serde_json::json!({
+            "name": label,
+            "navigator": { "platform": platform, "hardware_concurrency": 8, "device_memory": 8 },
+            "client_hints": { "brand": brand },
+        });
+        if let (Some(p), Some(e)) = (payload.as_object_mut(), extra.as_object()) {
+            for (k, v) in e {
+                p.insert(k.clone(), v.clone());
+            }
+        }
+        out.push(LibraryEntry {
+            id,
+            label,
             platform: platform.to_string(),
             chrome: brand.to_string(),
-            gpu: "Generated per profile".into(),
+            gpu,
             tag_color: tag_color_for(platform),
             builtin: true,
-            payload: serde_json::json!({
-                "name": label,
-                "navigator": { "platform": platform, "hardware_concurrency": 8, "device_memory": 8 },
-                "client_hints": { "brand": brand },
-            }),
-        })
-        .collect()
+            payload,
+        });
+    };
+    for brand in BRANDS {
+        let b = brand.to_lowercase();
+        let id11 = if matches!(*brand, "Chrome" | "Edge") { format!("win-{b}") } else { format!("win11-{b}") };
+        push(id11, format!("Windows 11 · {brand}"), "Windows", brand, "Picked per profile".into(),
+            serde_json::json!({ "pin": { "os": "win11" } }));
+        push(format!("win10-{b}"), format!("Windows 10 · {brand}"), "Windows", brand, "Picked per profile".into(),
+            serde_json::json!({ "pin": { "platform_version": "10.0.0" } }));
+    }
+    for (id, name, chip) in MAC_MODELS {
+        let renderer = format!("ANGLE (Apple, ANGLE Metal Renderer: {chip}, Unspecified Version)");
+        let extra = serde_json::json!({
+            "pin": { "model": id },
+            "gpu": { "vendor": "Google Inc. (Apple)", "renderer": renderer },
+        });
+        // The original macOS preset id stays on its model.
+        let first = if *id == "mac-m3-pro-mbp14" { id.to_string() } else { format!("{id}-chrome") };
+        push(first, format!("{name} · Chrome"), "macOS", "Chrome", chip.to_string(), extra.clone());
+        if id.contains("air") || id.contains("pro-mbp14") {
+            push(format!("{id}-edge"), format!("{name} · Edge"), "macOS", "Edge", chip.to_string(), extra);
+        }
+    }
+    for brand in ["Chrome", "Opera", "Vivaldi"] {
+        push(format!("linux-{}", brand.to_lowercase()), format!("Linux · {brand}"), "Linux", brand,
+            "Picked per profile".into(), serde_json::json!({}));
+    }
+    out
+}
+
+/// Read-only built-in ids (delete refuses these unless a user file shadows one).
+fn is_builtin(id: &str) -> bool {
+    builtin_entries().iter().any(|e| e.id == id)
 }
 
 fn tag_color_for(platform: &str) -> String {
@@ -155,6 +211,14 @@ fn wrap_payload(id: &str, p: &Value) -> LibraryEntry {
     }
 }
 
+/// Writes a ready-made entry (premium fingerprints from veilonow.io) under its own id.
+pub fn save_entry(e: &LibraryEntry) -> Result<bool> {
+    let path = path_for(&e.id)?;
+    let existed = path.exists();
+    fs::write(&path, serde_json::to_vec_pretty(e)?)?;
+    Ok(!existed)
+}
+
 pub fn get(id: &str) -> Result<Option<LibraryEntry>> {
     Ok(list_all()?.into_iter().find(|e| e.id == id))
 }
@@ -211,7 +275,7 @@ fn ensure_unique_id(base: &str) -> Result<String> {
 }
 
 pub fn delete(id: &str) -> Result<()> {
-    if BUILTIN.iter().any(|(b, ..)| *b == id) && !path_for(id)?.exists() {
+    if is_builtin(id) && !path_for(id)?.exists() {
         anyhow::bail!("built-in presets cannot be deleted");
     }
     let path = path_for(id)?;
@@ -219,4 +283,20 @@ pub fn delete(id: &str) -> Result<()> {
         fs::remove_file(path)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn library_keeps_old_ids_and_has_unique_ids() {
+        let all = builtin_entries();
+        let ids: std::collections::HashSet<_> = all.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids.len(), all.len(), "duplicate preset id");
+        for old in ["win-chrome", "win-edge", "mac-m3-pro-mbp14", "linux-chrome"] {
+            assert!(ids.contains(old), "{old} must keep resolving for existing profiles");
+        }
+        assert!(all.len() >= 30, "only {} presets", all.len());
+    }
 }

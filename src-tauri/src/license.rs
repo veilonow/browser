@@ -282,6 +282,51 @@ pub async fn sync_veilo_proxies() -> Result<VeiloSync> {
     })
 }
 
+#[derive(Debug, Serialize)]
+pub struct PremiumSync {
+    pub added: usize,
+    pub owned: usize,
+    pub available: u64,
+    pub wallet_cents: i64,
+    pub shop_url: String,
+}
+
+/// Downloads the premium fingerprints this account bought into the local library.
+pub async fn sync_premium() -> Result<PremiumSync> {
+    let token = load().token.context("Sign in first")?;
+    let resp = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .build()?
+        .post(format!("{}?action=fingerprints", api_base()))
+        .bearer_auth(&token)
+        .json(&serde_json::json!({ "token": token }))
+        .send()
+        .await
+        .context("Could not reach veilonow.io")?;
+    let v: serde_json::Value = resp.json().await.context("Unexpected reply from veilonow.io")?;
+    if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
+        bail!(e.to_string());
+    }
+    let owned: Vec<crate::fingerprints::LibraryEntry> =
+        serde_json::from_value(v["owned"].clone()).context("Unexpected reply from veilonow.io")?;
+    let mut added = 0;
+    for e in &owned {
+        if !e.id.starts_with("premium-") {
+            continue;
+        }
+        if crate::fingerprints::save_entry(e)? {
+            added += 1;
+        }
+    }
+    Ok(PremiumSync {
+        added,
+        owned: owned.len(),
+        available: v["available"].as_u64().unwrap_or(0),
+        wallet_cents: v["wallet_cents"].as_i64().unwrap_or(0),
+        shop_url: v["shop_url"].as_str().unwrap_or("https://veilonow.io/fingerprints.php").to_string(),
+    })
+}
+
 pub async fn logout() -> Result<AccountStatus> {
     let mut f = load();
     if let Some(token) = f.token.take() {
