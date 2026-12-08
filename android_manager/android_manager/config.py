@@ -17,8 +17,8 @@ class AndroidManagerConfig:
     avd_device: str = "pixel_2"
     adb_port_start: int = 5555
     adb_port_end: int = 5999
-    container_prefix: str = "brproxies-android-"
-    volume_prefix: str = "brproxies_android_"
+    container_prefix: str = "veilo-android-"
+    volume_prefix: str = "veilo_android_"
     data_dir: str = "./data"
     fake_runtime: bool = False
 

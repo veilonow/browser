@@ -10,8 +10,8 @@ def test_default_config_values():
     assert cfg.avd_device == "pixel_2"
     assert cfg.adb_port_start == 5555
     assert cfg.adb_port_end == 5999
-    assert cfg.container_prefix == "brproxies-android-"
-    assert cfg.volume_prefix == "brproxies_android_"
+    assert cfg.container_prefix == "veilo-android-"
+    assert cfg.volume_prefix == "veilo_android_"
 
 
 def test_load_config_from_json_and_env(tmp_path, monkeypatch):

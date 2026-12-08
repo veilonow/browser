@@ -14,13 +14,11 @@ dist-ssr
 *.local
 *.tsbuildinfo
 .cache/
-.brproxies-build-cache/
 .parcel-cache/
 coverage/
 
 # ===== Rust / Tauri build artifacts =====
 src-tauri/target/
-target-codex-check/
 src-tauri/Cargo.lock.bak
 src-tauri/.cargo-lock
 src-tauri/gen/
@@ -46,33 +44,14 @@ Thumbs.db
 .env
 .env.*
 !.env.example
-!proxypool_service/.env.example
 
-# ===== Python / ProxyPool artifacts =====
+# ===== Python (Android manager) =====
 __pycache__/
 *.py[cod]
 .pytest_cache/
 *.egg-info/
-proxypool_service/.venv/
-proxypool_service/.build-venv/
-proxypool_service/.pyinstaller/
-proxypool_service/logs/
 android_manager/.venv/
 android_manager/data/
-# Redis snapshot generated at runtime by the bundled Windows Redis
-dump.rdb
-*.rdb
 
 # ===== MCP server local install (downloaded by the user post-install) =====
 mcp/node_modules/
-
-# ===== Account Keeper generated runtime =====
-src-tauri/resources/account-keeper/
-src-tauri/resources/proxypool/*
-!src-tauri/resources/proxypool/.gitkeep
-account-keeper-result.json
-/src-tauri/target-deploy
-account-keeper-input.txt
-/.ua
-/.codex/understand-anything
-/graphify-out

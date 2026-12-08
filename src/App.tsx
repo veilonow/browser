@@ -27,7 +27,7 @@ const clip = {
 const readTextFile = (path: string) => invoke<string>("read_text_file", { path });
 
 // Docs URL behind the proxy UDP/No-UDP pill.
-const UDP_DOCS_URL = "https://github.com/hoatv2211/BrProxies#proxies";
+const UDP_DOCS_URL = "https://github.com/veilonow/browser#proxies";
 
 // ---- toasts (global queue, auto-expiry; push via toast.ok / toast.err) ----
 
@@ -265,7 +265,7 @@ type AndroidTemplate = {
   image: string;
   deviceType: "phone" | "tablet";
   screen: string;
-  source: "BrProxies" | "MiCode" | "docker-android";
+  source: "Veilo" | "MiCode" | "docker-android";
   notes: string;
 };
 type AndroidInstance = {
@@ -284,16 +284,16 @@ type AndroidInstance = {
 
 const ANDROID_TEMPLATES: AndroidTemplate[] = [
   {
-    id: "brproxies-default-redroid-12",
-    label: "BrProxies Default Android",
-    vendor: "BrProxies",
+    id: "veilo-default-redroid-12",
+    label: "Veilo Default Android",
+    vendor: "Veilo",
     codename: "default-redroid-12",
     androidVersion: "12",
     runtime: "redroid",
     image: "redroid/redroid:12.0.0-latest",
     deviceType: "phone",
     screen: "1080x2400",
-    source: "BrProxies",
+    source: "Veilo",
     notes: "Safe default for fake runtime and Linux ReDroid host.",
   },
   {
@@ -306,7 +306,7 @@ const ANDROID_TEMPLATES: AndroidTemplate[] = [
     image: "redroid/redroid:13.0.0-latest",
     deviceType: "phone",
     screen: "1080x2400",
-    source: "BrProxies",
+    source: "Veilo",
     notes: "Metadata-only profile for newer Android app testing.",
   },
   {
@@ -431,9 +431,7 @@ type ProfileForm = {
 };
 
 // Constrained options: stay within values Chrome actually reports.
-const MEMORY_OPTIONS = [4, 8, 16, 32];
 const CPU_OPTIONS = [2, 4, 6, 8, 10, 12, 14, 16, 20, 24];
-const MEDIA_COUNT_OPTIONS = [0, 1, 2, 3];
 
 /// Common remote-control/proxy ports to block from outgoing browser connects.
 const DEFAULT_BLOCKED_PORTS = [
@@ -543,12 +541,12 @@ const defaultForm = (): ProfileForm => ({
   webrtc: "auto",
   do_not_track: false,
 
-  noise_canvas: "real",
-  noise_webgl: "real",
-  noise_audio: "real",
-  noise_client_rects: "real",
-  noise_sensors: "real",
-  noise_fonts: "real",
+  noise_canvas: "auto",
+  noise_webgl: "auto",
+  noise_audio: "auto",
+  noise_client_rects: "auto",
+  noise_sensors: "auto",
+  noise_fonts: "auto",
   blocked_ports: DEFAULT_BLOCKED_PORTS.slice(),
 
   geo_mode: "auto",
@@ -579,7 +577,8 @@ function fromStored(stored: any): ProfileForm {
   f.do_not_track = !!stored?.navigator?.do_not_track;
 
   const noise = stored?.noise ?? {};
-  const noiseMode = (n: any): NoiseMode => (n?.enabled ? "auto" : "real");
+  // Absent noise = engine default (spoofing on); only an explicit false is "real".
+  const noiseMode = (n: any): NoiseMode => (n?.enabled === false ? "real" : "auto");
   f.noise_canvas = noiseMode(noise.canvas);
   f.noise_webgl = noiseMode(noise.webgl);
   f.noise_audio = noiseMode(noise.audio);
@@ -683,11 +682,11 @@ type Theme = "dark" | "light";
 export default function App() {
   const [section, setSection] = useState<Section>("browsers");
   const [theme, setTheme] = useState<Theme>(
-    () => (localStorage.getItem("brproxies-theme") as Theme) || (localStorage.getItem("shardx-theme") as Theme) || "dark",
+    () => (localStorage.getItem("veilo-theme") as Theme) || "dark",
   );
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("brproxies-theme", theme);
+    localStorage.setItem("veilo-theme", theme);
   }, [theme]);
   return (
     <>
@@ -696,7 +695,7 @@ export default function App() {
         className={`titlebar ${HOST_OS === "macOS" ? "titlebar-mac" : "titlebar-custom"}`}
         data-tauri-drag-region
       >
-        <span className="titlebar-title">BrProxies</span>
+        <span className="titlebar-title">Veilo Browser</span>
         {/* Custom min/max/close on Win/Linux (macOS uses native traffic lights). */}
         {HOST_OS !== "macOS" && (
           <div className="titlebar-controls">
@@ -808,7 +807,7 @@ function Sidebar({
     <aside className="sidebar">
       <div className="brand">
         <ShardLogo />
-        <span>BrProxies</span>
+        <span>Veilo Browser</span>
       </div>
       <nav>
         {sections.map((sec) => (
@@ -849,7 +848,7 @@ function Sidebar({
           <button
             className="side-auto-btn"
             onClick={() => {
-              openUrl("https://github.com/hoatv2211/BrProxies/blob/main/openapi.yaml").catch(() => {});
+              openUrl("https://github.com/veilonow/browser/blob/main/openapi.yaml").catch(() => {});
             }}
             title="Open the Automation API schema"
           >
@@ -878,15 +877,17 @@ function Sidebar({
 
 function ShardLogo() {
   return (
-    <svg width="22" height="22" viewBox="0 0 22 22" className="shard-logo">
+    <svg width="22" height="22" viewBox="0 0 512 512" className="shard-logo">
       <defs>
         <linearGradient id="g1" x1="0" x2="1" y1="0" y2="1">
-          <stop offset="0%" stopColor="#a78bfa" />
-          <stop offset="100%" stopColor="#7c3aed" />
+          <stop offset="0%" stopColor="#8B7BFF" />
+          <stop offset="55%" stopColor="#5B47F5" />
+          <stop offset="100%" stopColor="#3A22C9" />
         </linearGradient>
       </defs>
-      <path d="M11 1L21 11L11 21L1 11Z" fill="url(#g1)" />
-      <path d="M11 6L16 11L11 16L6 11Z" fill="#0c0e13" />
+      <rect width="512" height="512" rx="120" fill="url(#g1)" />
+      <path d="M368 142 C326 166 288 250 256 374" fill="none" stroke="#fff" strokeOpacity=".55" strokeWidth="56" strokeLinecap="round" />
+      <path d="M144 142 C186 166 224 250 256 374" fill="none" stroke="#fff" strokeWidth="56" strokeLinecap="round" />
     </svg>
   );
 }
@@ -1087,7 +1088,7 @@ function BrowsersView() {
   const [quickEdit, setQuickEdit] = useState<{ kind: "proxy" | "notes"; profile: ProfileMeta } | null>(null);
   // Empty folders persist in localStorage until a profile lands in them.
   const [folderRegistry, setFolderRegistry] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem("brproxies-folders") || localStorage.getItem("shardx-folders") || "[]"); }
+    try { return JSON.parse(localStorage.getItem("veilo-folders") || "[]"); }
     catch { return []; }
   });
   const [groupModal, setGroupModal] = useState<
@@ -1103,19 +1104,19 @@ function BrowsersView() {
   const rememberFolder = (f: string) =>
     setFolderRegistry((r) => {
       const next = r.includes(f) ? r : [...r, f];
-      localStorage.setItem("brproxies-folders", JSON.stringify(next));
+      localStorage.setItem("veilo-folders", JSON.stringify(next));
       return next;
     });
   const replaceGroupInRegistry = (oldName: string, newName: string) =>
     setFolderRegistry((groups) => {
       const next = renameGroupInRegistry(groups, oldName, newName);
-      localStorage.setItem("brproxies-folders", JSON.stringify(next));
+      localStorage.setItem("veilo-folders", JSON.stringify(next));
       return next;
     });
   const forgetGroup = (name: string) =>
     setFolderRegistry((groups) => {
       const next = deleteGroupFromRegistry(groups, name);
-      localStorage.setItem("brproxies-folders", JSON.stringify(next));
+      localStorage.setItem("veilo-folders", JSON.stringify(next));
       return next;
     });
   const ctx = useContextMenu();
@@ -1570,8 +1571,7 @@ function BrowsersView() {
               onDrop={(e) => {
                 e.preventDefault();
                 setDropTarget(null);
-                const id = e.dataTransfer.getData("application/x-brproxies-profile")
-                        || e.dataTransfer.getData("application/x-shardx-profile")
+                const id = e.dataTransfer.getData("application/x-veilo-profile")
                         || e.dataTransfer.getData("text/plain");
                 if (id) setProfileFolder(id, "");           // "" = unassign folder
               }}
@@ -1603,8 +1603,7 @@ function BrowsersView() {
                 onDrop={(e) => {
                   e.preventDefault();
                   setDropTarget(null);
-                  const id = e.dataTransfer.getData("application/x-brproxies-profile")
-                          || e.dataTransfer.getData("application/x-shardx-profile")
+                  const id = e.dataTransfer.getData("application/x-veilo-profile")
                           || e.dataTransfer.getData("text/plain");
                   if (id) setProfileFolder(id, f);
                 }}
@@ -1781,7 +1780,7 @@ function BrowsersView() {
                 // drag at all without text/plain, and some Chromium variants
                 // hide custom MIME values from `dataTransfer.types` during
                 // dragover for cross-origin reasons).
-                e.dataTransfer.setData("application/x-brproxies-profile", p.id);
+                e.dataTransfer.setData("application/x-veilo-profile", p.id);
                 e.dataTransfer.setData("text/plain", p.id);
                 // Replace the default full-row ghost (it obscures the folder
                 // tabs and stops the drop event firing on them) with a tiny
@@ -2103,7 +2102,7 @@ function InlineEditor({
           </label>
 
           <label>
-            <span className="lbl">GPU / device (from Fingerprint Library)</span>
+            <span className="lbl">Device preset</span>
             <CSSelect
               value={f.gpu_preset_id}
               onChange={(v) => setGpu(v)}
@@ -2112,22 +2111,12 @@ function InlineEditor({
             />
           </label>
 
-          <Field label="User-Agent" value={f.user_agent} onChange={(v) => u("user_agent", v)} mono />
-
-          <div className="form-row">
-            <SelectField
-              label="CPU cores"
-              value={f.hardware_concurrency}
-              onChange={(v) => u("hardware_concurrency", v)}
-              options={CPU_OPTIONS}
-            />
-            <SelectField
-              label="Memory (GB)"
-              value={f.device_memory}
-              onChange={(v) => u("device_memory", v)}
-              options={MEMORY_OPTIONS}
-            />
-          </div>
+          <SelectField
+            label="CPU cores"
+            value={f.hardware_concurrency}
+            onChange={(v) => u("hardware_concurrency", v)}
+            options={CPU_OPTIONS}
+          />
 
           <label>
             <span className="lbl">Proxy</span>
@@ -2176,70 +2165,18 @@ function InlineEditor({
             <Pair label="WebGL"         value={f.noise_webgl}         on={(v) => u("noise_webgl", v)} />
             <Pair label="Audio"         value={f.noise_audio}         on={(v) => u("noise_audio", v)} />
             <Pair label="Client rects"  value={f.noise_client_rects}  on={(v) => u("noise_client_rects", v)} />
-            <Pair label="Sensors"       value={f.noise_sensors}       on={(v) => u("noise_sensors", v)} />
             <Pair label="Fonts"         value={f.noise_fonts}         on={(v) => u("noise_fonts", v)} onText="Noise" />
           </div>
-
-          <PortList
-            label="Ports to block"
-            value={f.blocked_ports}
-            onChange={(v) => u("blocked_ports", v)}
-          />
         </div>
 
         {/* ----- col 3: privacy + media + notes ----- */}
         <div className="ie-section">
-          <div className="ie-section-title">Privacy</div>
-          <div className="form-row">
-            <label>
-              <span className="lbl">WebRTC</span>
-              <CSSelect
-                value={f.webrtc}
-                onChange={(v) => u("webrtc", v as WebRtcMode)}
-                options={[
-                  { value: "auto", label: "Auto" },
-                  { value: "tcp_only", label: "TCP only" },
-                  { value: "block", label: "Block" },
-                ]}
-              />
-            </label>
-            <label>
-              <span className="lbl">Do Not Track</span>
-              <CSSelect
-                value={f.do_not_track ? "1" : "0"}
-                onChange={(v) => u("do_not_track", v === "1")}
-                options={[
-                  { value: "0", label: "Off" },
-                  { value: "1", label: "On (send DNT: 1)" },
-                ]}
-              />
-            </label>
-          </div>
-
-          <label>
-            <span className="lbl">Geolocation</span>
-            <div className="seg seg-2">
-              {(["auto", "manual"] as GeoMode[]).map((m) => (
-                <button key={m} className={`seg-btn ${f.geo_mode === m ? "active" : ""}`} onClick={() => u("geo_mode", m)}>
-                  {m === "auto" ? "Auto (from proxy)" : "Manual coords"}
-                </button>
-              ))}
-            </div>
-          </label>
-          {f.geo_mode === "manual" && (
-            <div className="form-row form-row-3">
-              <NumField label="Latitude" value={f.geo_lat} onChange={(v) => u("geo_lat", v)} step={0.0001} />
-              <NumField label="Longitude" value={f.geo_lng} onChange={(v) => u("geo_lng", v)} step={0.0001} />
-              <NumField label="Accuracy m" value={f.geo_accuracy} onChange={(v) => u("geo_accuracy", v)} />
-            </div>
-          )}
-
-          <div className="ie-section-title" style={{ marginTop: 10 }}>Media devices</div>
-          <div className="form-row form-row-3">
-            <SelectField label="Mic in" value={f.media_audio_in} onChange={(v) => u("media_audio_in", v)} options={MEDIA_COUNT_OPTIONS} />
-            <SelectField label="Speakers" value={f.media_audio_out} onChange={(v) => u("media_audio_out", v)} options={MEDIA_COUNT_OPTIONS} />
-            <SelectField label="Webcam" value={f.media_video_in} onChange={(v) => u("media_video_in", v)} options={MEDIA_COUNT_OPTIONS} />
-          </div>
+          <div className="ie-section-title">Protection</div>
+          <p className="muted small" style={{ margin: "0 0 10px" }}>
+            Each profile gets its own stable fingerprint (GPU, canvas, audio, fonts and
+            User-Agent) generated from the device preset. WebRTC and all other traffic
+            stay inside the proxy; UDP that could leak your real IP is blocked.
+          </p>
 
           <label>
             <span className="lbl">Notes</span>
@@ -2314,52 +2251,6 @@ function Pair({
             {labelFor(o)}
           </button>
         ))}
-      </div>
-    </label>
-  );
-}
-
-function PortList({
-  label, value, onChange,
-}: {
-  label: string;
-  value: number[];
-  onChange: (v: number[]) => void;
-}) {
-  const [text, setText] = useState("");
-  const commit = () => {
-    // Accept "3389", "3389, 5900", "3389 5900"; drops non-numeric tokens.
-    const toks = text.split(/[\s,]+/).filter(Boolean);
-    if (toks.length === 0) return;
-    const next = new Set(value);
-    for (const t of toks) {
-      const n = parseInt(t, 10);
-      if (Number.isFinite(n) && n >= 1 && n <= 65535) next.add(n);
-    }
-    onChange([...next].sort((a, b) => a - b));
-    setText("");
-  };
-  const remove = (p: number) => onChange(value.filter((x) => x !== p));
-  return (
-    <label className="port-list-wrap">
-      <span className="lbl">{label}</span>
-      <div className="port-list">
-        {value.map((p) => (
-          <span key={p} className="port-chip">
-            <span>{p}</span>
-            <button type="button" className="port-chip-x" onClick={() => remove(p)} title="Remove">✕</button>
-          </span>
-        ))}
-        <input
-          type="text"
-          inputMode="numeric"
-          className="port-input"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter" || e.key === "," || e.key === " ") { e.preventDefault(); commit(); } }}
-          onBlur={commit}
-          placeholder={value.length === 0 ? "e.g. 3389, 5900, 8080" : "add port…"}
-        />
       </div>
     </label>
   );
@@ -2509,13 +2400,6 @@ function Metric({ label, value, accent, pulse }: { label: string; value: string;
     </div>
   );
 }
-
-// ---- ProxyShard billing integration ----
-//
-// Talks to https://user-api.proxyshard.com via the ps_* Tauri commands
-// (Bearer key stored locally in psapi.json).  Sub-user management is
-// intentionally omitted — residential traffic is shown/topped-up at the
-// account-owner level only.
 
 function AndroidTemplatesView({ onOpenAndroid }: { onOpenAndroid: () => void }) {
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -3755,7 +3639,7 @@ function FingerprintsView() {
       </div>
       <p className="muted small" style={{ marginBottom: 14 }}>
         These FingerprintConfig snapshots populate the <strong>GPU</strong> select in the profile editor.
-        Import your own from any working BrProxies profile JSON to expand the list.
+        Import your own from any working Veilo Browser profile JSON to expand the list.
       </p>
       {items.length === 0 ? (
         <div className="empty">Library is empty — click "Import from file" or "Paste JSON".</div>
@@ -4000,18 +3884,13 @@ function TemplatePicker({
 }
 
 /// First-run gate: fullscreen overlay until runtime is on disk.
-type RtSpec = {
-  browser: { key: string; label: string };
-  widevine: { key: string; label: string } | null;
-};
 type RtStatus = {
+  supported: boolean;
   installed: boolean;
   binary_path: string | null;
-  installed_browser_etag: string | null;
-  remote_browser_etag: string | null;
+  installed_version: string | null;
+  engine_version: string;
   update_available: boolean;
-  spec: RtSpec | null;
-  fingerprints_installed: boolean;
 };
 type RtProgress = {
   label: string;
@@ -4055,13 +3934,12 @@ function FirstRunGate({ children }: { children: ReactNode }) {
       }
       if (cancelled) return;
 
-      // Unsupported platform: let the user in; launch will error if attempted.
-      if (!status.spec) {
+      // Unsupported platform: let the user in; launch needs a manual browser path.
+      if (!status.supported) {
         setInstalled(true);
         return;
       }
-      // Need both browser AND fingerprints installed.
-      if (status.installed && status.fingerprints_installed) {
+      if (status.installed && !status.update_available) {
         setInstalled(true);
         return;
       }
@@ -4108,11 +3986,11 @@ function FirstRunGate({ children }: { children: ReactNode }) {
     >
       <div style={{ width: 460, padding: "32px 36px", textAlign: "center" }}>
         <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 8 }}>
-          Setting up BrProxies browser
+          Setting up Veilo Browser
         </div>
         <div className="muted small" style={{ marginBottom: 24 }}>
-          First-run download from our CDN. Done once per install
-          (~{prog?.total ? fmt(prog.total) : "150 MB"}).
+          Downloading the browser engine. Done once per install and after engine updates
+          (~{prog?.total ? fmt(prog.total) : "190 MB"}).
         </div>
 
         {prog && (
@@ -4143,7 +4021,7 @@ function FirstRunGate({ children }: { children: ReactNode }) {
           </>
         )}
         {!prog && !err && (
-          <div className="muted small">Contacting CDN…</div>
+          <div className="muted small">Connecting…</div>
         )}
         {err && (
           <div style={{ color: "var(--err, #fb7185)", marginTop: 12, fontSize: 13 }}>
@@ -4189,7 +4067,7 @@ function VersionPill() {
       <ShardMini />
       <div className="version-pill-text">
         <div className="version-pill-current">
-          BrProxies v{info?.current ?? "..."}
+          Veilo Browser v{info?.current ?? "..."}
         </div>
         <div className="version-pill-sub">
           {info === null
@@ -4264,24 +4142,6 @@ function SettingsView() {
       </div>
 
       <div className="card" style={{ marginBottom: 14 }}>
-        <h3>Screen resolution</h3>
-        <p className="muted small">
-          <strong>From fingerprint</strong> reports the screen carried in the bound profile (recommended for anti-detect coherence).
-          <strong> Real</strong> lets BrProxies expose the host monitor's actual size.
-        </p>
-        <label>
-          <span className="lbl">Mode</span>
-          <select
-            value={s.screen_resolution_mode ?? "fingerprint"}
-            onChange={(e) => setS({ ...s, screen_resolution_mode: e.target.value })}
-          >
-            <option value="fingerprint">From fingerprint</option>
-            <option value="real">Real (host monitor)</option>
-          </select>
-        </label>
-      </div>
-
-      <div className="card" style={{ marginBottom: 14 }}>
         <h3>Automation API</h3>
         <p className="muted small">
           Local HTTP API (axum) for scripting — create/launch/close profiles
@@ -4291,7 +4151,7 @@ function SettingsView() {
             href="#"
             onClick={(e) => {
               e.preventDefault();
-              openUrl("https://github.com/hoatv2211/BrProxies/blob/main/openapi.yaml").catch(() => {});
+              openUrl("https://github.com/veilonow/browser/blob/main/openapi.yaml").catch(() => {});
             }}
           >
             Full API reference →

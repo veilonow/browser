@@ -1,9 +1,9 @@
 {
-  "name": "brproxies-mcp",
+  "name": "veilo-mcp",
   "version": "0.1.0",
-  "description": "MCP server for BrProxies — drives the local automation API and a profile's browser over CDP.",
+  "description": "MCP server for Veilo Browser — drives the local automation API and a profile's browser over CDP.",
   "type": "module",
-  "bin": { "brproxies-mcp": "index.js" },
+  "bin": { "veilo-mcp": "index.js" },
   "scripts": { "start": "node index.js" },
   "engines": { "node": ">=18" },
   "dependencies": {

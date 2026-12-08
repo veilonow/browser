@@ -1,4 +1,4 @@
-// Local automation HTTP API (axum) for BrProxies.
+// Local automation HTTP API (axum) for Veilo Browser.
 // 127.0.0.1:<api_port>; every endpoint except /health requires Bearer JWT (HS256).
 
 use std::sync::{OnceLock, RwLock};
@@ -56,7 +56,7 @@ fn mint(secret: &str, ttl_secs: u64) -> Result<String, String> {
     use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
     let now = unix_now();
     let claims = Claims {
-        sub: "brproxies-api".into(),
+        sub: "veilo-api".into(),
         iat: now,
         exp: now.saturating_add(ttl_secs),
     };
@@ -125,7 +125,7 @@ async fn auth(req: Request, next: Next) -> Result<Response, StatusCode> {
 async fn health() -> Json<Value> {
     Json(json!({
         "ok": true,
-        "name": "brproxies",
+        "name": "veilo",
         "version": env!("CARGO_PKG_VERSION"),
     }))
 }

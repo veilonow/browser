@@ -1,4 +1,4 @@
-/* BrProxies dark theme with shard motif.
+/* Veilo Browser dark theme with shard motif.
    Influences: Linear, Raycast, Vercel — applied to anti-detect tooling. */
 
 :root {
@@ -15,15 +15,15 @@
   --tx-3: #767c8e;
   --tx-4: #4f5566;
 
-  --accent: #8b5cf6;
-  --accent-hi: #a78bfa;
-  --accent-dim: #8b5cf61f;
+  --accent: #6b5bff;
+  --accent-hi: #8b7bff;
+  --accent-dim: #6b5bff1f;
 
   --ok: #4ade80;
   --warn: #fbbf24;
   --err: #fb7185;
 
-  --grad-shard: linear-gradient(135deg, #a78bfa 0%, #7c3aed 100%);
+  --grad-shard: linear-gradient(135deg, #8b7bff 0%, #5b47f5 100%);
 
   --radius-sm: 6px;
   --radius:    8px;
@@ -61,9 +61,9 @@
   --tx-3: #6a7183;
   --tx-4: #9298a8;
 
-  --accent: #7c3aed;
-  --accent-hi: #6d28d9;
-  --accent-dim: #7c3aed18;
+  --accent: #5b47f5;
+  --accent-hi: #3a22c9;
+  --accent-dim: #5b47f518;
 
   --ok: #16a34a;
   --warn: #d97706;
@@ -211,7 +211,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   padding: 4px 8px 14px 8px;
   display: flex; align-items: center; gap: 10px;
 }
-.shard-logo { display: block; filter: drop-shadow(0 0 8px #8b5cf640); }
+.shard-logo { display: block; filter: drop-shadow(0 0 8px #6b5bff40); }
 
 .sidebar nav { display: flex; flex-direction: column; gap: 2px; flex: 1; }
 .nav-group { display: flex; flex-direction: column; gap: 1px; margin-top: 14px; }
@@ -309,7 +309,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
 .theme-seg.active {
   background: var(--accent);
   color: #fff;
-  box-shadow: 0 1px 4px #8b5cf660;
+  box-shadow: 0 1px 4px #6b5bff60;
 }
 
 /* Sidebar footer: app version + GitHub update-check.  Amber-tinted
@@ -349,7 +349,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   padding: 14px 24px 24px 24px;
   overflow-y: auto;
   background:
-    radial-gradient(circle at 100% 0%, #8b5cf614 0, transparent 36%),
+    radial-gradient(circle at 100% 0%, #6b5bff14 0, transparent 36%),
     var(--bg-0);
 }
 .page { display: flex; flex-direction: column; }
@@ -393,7 +393,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   position: absolute;
   top: -8px; right: -8px;
   width: 28px; height: 28px;
-  background: linear-gradient(135deg, transparent 50%, #8b5cf6 50%);
+  background: linear-gradient(135deg, transparent 50%, #6b5bff 50%);
   opacity: 0.15;
 }
 .metric.metric-accent::before { opacity: 0.35; }
@@ -491,8 +491,8 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   pointer-events: none;
 }
 /* Spin animation on the "Starting…" play icon. */
-.btn-launch-ico.spin svg { animation: brproxies-spin 0.9s linear infinite; }
-@keyframes brproxies-spin {
+.btn-launch-ico.spin svg { animation: veilo-spin 0.9s linear infinite; }
+@keyframes veilo-spin {
   from { transform: rotate(0deg); }
   to   { transform: rotate(360deg); }
 }
@@ -536,7 +536,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
 }
 .btn-primary {
   background: var(--accent); color: #fff;
-  box-shadow: 0 0 0 1px #8b5cf6, 0 4px 14px -4px #8b5cf680;
+  box-shadow: 0 0 0 1px #6b5bff, 0 4px 14px -4px #6b5bff80;
 }
 
 /* Inline CTA button in the Proxies-page toolbar — accent-tinted
@@ -547,15 +547,15 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   display: inline-flex; align-items: center; gap: 6px;
   padding: 7px 12px;
   border-radius: var(--radius-md, 6px);
-  background: linear-gradient(135deg, #8b5cf61a, #8b5cf60d);
-  border: 1px solid #8b5cf655;
+  background: linear-gradient(135deg, #6b5bff1a, #6b5bff0d);
+  border: 1px solid #6b5bff55;
   color: var(--tx-1);
   font-size: 13px;
   font-weight: 500;
   cursor: pointer;
   transition: background .12s ease, border-color .12s ease, transform .04s ease;
 }
-.proxy-buy-cta:hover  { background: linear-gradient(135deg, #8b5cf633, #8b5cf61a); border-color: #8b5cf6aa; }
+.proxy-buy-cta:hover  { background: linear-gradient(135deg, #6b5bff33, #6b5bff1a); border-color: #6b5bffaa; }
 .proxy-buy-cta:active { transform: translateY(1px); }
 .proxy-buy-cta .muted { font-weight: 400; }
 .btn-primary:hover { background: var(--accent-hi); }
@@ -592,13 +592,13 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   background: var(--bg-2);
   color: var(--tx-1);
   border-color: var(--bd-3);
-  box-shadow: 0 1px 2px #0006, 0 0 0 3px #8b5cf612;
+  box-shadow: 0 1px 2px #0006, 0 0 0 3px #6b5bff12;
 }
 .icon-btn:active { transform: translateY(1px); }
 .icon-btn:focus-visible {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px #8b5cf633;
+  box-shadow: 0 0 0 3px #6b5bff33;
 }
 .icon-btn:disabled {
   opacity: 0.4;
@@ -617,15 +617,15 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
 }
 .icon-btn-on {
   background: var(--accent-dim);
-  border-color: #8b5cf680;
+  border-color: #6b5bff80;
   color: var(--accent-hi);
-  box-shadow: inset 0 0 0 1px #8b5cf640;
+  box-shadow: inset 0 0 0 1px #6b5bff40;
 }
 .icon-btn-on:hover {
-  background: #8b5cf625;
+  background: #6b5bff25;
   color: var(--accent-hi);
   border-color: var(--accent);
-  box-shadow: 0 0 0 3px #8b5cf625;
+  box-shadow: 0 0 0 3px #6b5bff25;
 }
 
 /* btn-ghost / btn-sm that contain an icon + label need the SVG to
@@ -645,11 +645,11 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   margin-right: 6px;
   color: var(--accent-hi);
   vertical-align: middle;
-  filter: drop-shadow(0 0 6px #8b5cf680);
+  filter: drop-shadow(0 0 6px #6b5bff80);
 }
 .pin-mark svg { display: block; }
 .row-pinned {
-  background: linear-gradient(90deg, #8b5cf60d 0%, transparent 30%);
+  background: linear-gradient(90deg, #6b5bff0d 0%, transparent 30%);
 }
 .row-pinned .cell-name .name-main { color: var(--accent-hi); }
 
@@ -665,9 +665,9 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
 .pill-start {
   background: var(--accent-dim);
   color: var(--accent-hi);
-  border-color: #8b5cf640;
+  border-color: #6b5bff40;
 }
-.pill-start:hover { background: #8b5cf633; }
+.pill-start:hover { background: #6b5bff33; }
 .pill-stop {
   background: #fb71851a;
   color: var(--err);
@@ -723,7 +723,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
 .bulk-bar {
   display: flex; align-items: center; gap: 8px;
   background: var(--accent-dim);
-  border: 1px solid #8b5cf640;
+  border: 1px solid #6b5bff40;
   padding: 4px 8px 4px 12px;
   border-radius: var(--radius);
   font-size: 12px; color: var(--accent-hi);
@@ -1173,7 +1173,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
 .seg-btn.active {
   background: var(--accent);
   color: #fff;
-  box-shadow: 0 1px 4px #8b5cf680;
+  box-shadow: 0 1px 4px #6b5bff80;
 }
 
 .tri {
@@ -1281,7 +1281,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   font-size: 11.5px; font-family: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, monospace;
   padding: 2px 4px 2px 8px;
   border-radius: 999px;
-  border: 1px solid #8b5cf640;
+  border: 1px solid #6b5bff40;
 }
 .port-chip-x {
   background: transparent; border: 0;
@@ -1293,7 +1293,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   font-size: 9px;
   cursor: pointer;
 }
-.port-chip-x:hover { opacity: 1; background: #8b5cf633; }
+.port-chip-x:hover { opacity: 1; background: #6b5bff33; }
 .port-input {
   flex: 1 1 100px;
   min-width: 100px;
@@ -1372,8 +1372,8 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
 .status-pill.status-udp {
   color: var(--accent-hi);
   background: var(--accent-dim);
-  border-color: #8b5cf680;
-  box-shadow: 0 0 0 2px #8b5cf612;
+  border-color: #6b5bff80;
+  box-shadow: 0 0 0 2px #6b5bff12;
 }
 /* UDP unavailable for any reason (HTTP proxy, SOCKS5 with no
    UDP_ASSOCIATE, etc.).  Err-tinted plus a clean corner-to-corner
@@ -1455,7 +1455,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   background: var(--bg-2);
   border: 1px solid var(--bd-2);
   border-radius: var(--radius-lg);
-  box-shadow: 0 18px 48px #000c, 0 0 0 1px #8b5cf640;
+  box-shadow: 0 18px 48px #000c, 0 0 0 1px #6b5bff40;
   overflow: hidden;
   display: flex; flex-direction: column;
   animation: fadeUp .12s ease-out;
@@ -1570,7 +1570,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   background: var(--accent);
   display: inline-block;
 }
-.lib-dot-macos    { background: #8b5cf6; }
+.lib-dot-macos    { background: #6b5bff; }
 .lib-dot-windows  { background: #5dade2; }
 .lib-dot-linux    { background: #4ade80; }
 
@@ -1581,7 +1581,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 }
 
 .lib-card {
-  --accent: #8b5cf6;
+  --accent: #6b5bff;
   position: relative;
   background: var(--bg-1);
   border: 1px solid var(--bd-1);
@@ -1670,7 +1670,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   gap: 10px;
   padding: 56px 24px;
   background:
-    radial-gradient(ellipse 60% 80% at 50% 0%, #8b5cf612, transparent),
+    radial-gradient(ellipse 60% 80% at 50% 0%, #6b5bff12, transparent),
     var(--bg-1);
   text-align: center;
 }
@@ -1687,11 +1687,11 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   display: grid; place-items: center;
   width: 56px; height: 56px;
   background: var(--accent-dim);
-  border: 1px solid #8b5cf640;
+  border: 1px solid #6b5bff40;
   border-radius: 14px;
   color: var(--accent-hi);
   font-size: 22px;
-  box-shadow: 0 0 24px #8b5cf620;
+  box-shadow: 0 0 24px #6b5bff20;
 }
 .empty-cta {
   display: flex; gap: 8px; margin-top: 8px;
@@ -1740,7 +1740,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   max-height: calc(100vh - 80px);
   display: flex; flex-direction: column;
   overflow: hidden;
-  box-shadow: 0 24px 60px #000a, 0 0 0 1px #8b5cf640;
+  box-shadow: 0 24px 60px #000a, 0 0 0 1px #6b5bff40;
   animation: fadeUp .14s ease-out;
 }
 @keyframes fadeUp {
@@ -1770,7 +1770,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   gap: 12px;
 }
 .tpl-card {
-  --accent: #8b5cf6;
+  --accent: #6b5bff;
   position: relative;
   text-align: left;
   background: var(--bg-1);
@@ -1901,7 +1901,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   font-weight: 700;
   background: var(--accent);
   color: #fff;
-  box-shadow: 0 0 12px #8b5cf640;
+  box-shadow: 0 0 12px #6b5bff40;
 }
 .toast-ok  { border-left-color: var(--ok); }
 .toast-ok .toast-icon { background: var(--ok); box-shadow: 0 0 14px #4ade8066; }
@@ -1992,7 +1992,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 12px; border-radius: 999px;
   font-variant-numeric: tabular-nums; font-weight: 700; font-size: 14px;
-  color: var(--accent-hi, #a78bfa);
+  color: var(--accent-hi, #8b7bff);
   background: color-mix(in srgb, var(--accent) 14%, transparent);
   border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
 }
@@ -2073,7 +2073,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 }
 .sms-table tbody tr:hover { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .sms-table tbody tr:last-child td { border-bottom: none; }
-.sms-price { font-weight: 700; color: var(--accent-hi, #a78bfa); }
+.sms-price { font-weight: 700; color: var(--accent-hi, #8b7bff); }
 .sms-amt-neg { color: #f0736a; font-weight: 600; }
 .sms-amt-pos { color: #4ade80; font-weight: 600; }
 .sms-row-actions { display: inline-flex; gap: 6px; justify-content: flex-end; }
@@ -2086,7 +2086,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   border-radius: 6px;
   border: 1px solid var(--accent);
   background: color-mix(in srgb, var(--accent) 16%, transparent);
-  color: var(--accent-hi, #a78bfa);
+  color: var(--accent-hi, #8b7bff);
   font-weight: 600;
   font-size: 12px;
   cursor: pointer;
@@ -2165,7 +2165,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .sms-picker-item.active { background: color-mix(in srgb, var(--accent) 20%, transparent); }
 .sms-picker-slug { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sms-picker-qty { font-size: 11.5px; }
-.sms-picker-price { font-weight: 700; color: var(--accent-hi, #a78bfa); min-width: 44px; text-align: right; }
+.sms-picker-price { font-weight: 700; color: var(--accent-hi, #8b7bff); min-width: 44px; text-align: right; }
 .sms-field em { font-style: normal; font-weight: 400; }
 
 .ps-card-head {
@@ -2197,7 +2197,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .ps-seg.active {
   background: var(--accent);
   color: #fff;
-  box-shadow: 0 1px 4px #8b5cf660;
+  box-shadow: 0 1px 4px #6b5bff60;
 }
 
 .ps-traffic-stats {
@@ -2226,7 +2226,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 }
 .ps-bar-fill {
   height: 100%;
-  background: linear-gradient(90deg, var(--accent), var(--accent-hi, #a78bfa));
+  background: linear-gradient(90deg, var(--accent), var(--accent-hi, #8b7bff));
   border-radius: 999px;
   transition: width .25s ease;
 }

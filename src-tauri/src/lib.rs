@@ -1,4 +1,4 @@
-// BrProxies Tauri backend.
+// Veilo Browser Tauri backend.
 
 mod actions;
 mod android;
@@ -11,7 +11,9 @@ mod launch;
 mod mcp_setup;
 mod process;
 mod profile;
+mod engine;
 mod proxy;
+mod relay;
 mod runtime;
 mod settings;
 mod store;
@@ -804,12 +806,7 @@ fn proxy_bulk_save(entries: Vec<proxy::ProxyEntry>) -> Result<usize, String> {
 // ---- Launcher ----
 
 #[tauri::command]
-async fn launch(window: tauri::Window, profile_id: String) -> Result<u32, String> {
-    if runtime::runtime_has_bad_branding_patch().map_err(|e| e.to_string())? {
-        eprintln!("[runtime] damaged Chromium runtime detected; reinstalling clean runtime");
-        runtime::runtime_install(window, true).await?;
-    }
-
+async fn launch(profile_id: String) -> Result<u32, String> {
     // UI launches: no CDP, headed.
     launch::launch_profile(&profile_id, false, false)
         .await

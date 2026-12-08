@@ -1,4 +1,4 @@
-// Tracker for launched BrProxies child processes; keyed by profile_id.
+// Tracker for launched Veilo Browser child processes; keyed by profile_id.
 
 use anyhow::Result;
 use std::collections::HashMap;
@@ -41,6 +41,7 @@ impl Tracker {
         profile_id: String,
         mut child: Child,
         temporary: bool,
+        relay: Option<crate::relay::Relay>,
     ) -> u32 {
         let pid = child.id().unwrap_or(0);
         let (tx, mut rx) = tokio::sync::mpsc::channel::<()>(1);
@@ -62,6 +63,8 @@ impl Tracker {
         // Graceful path flushes session state so next launch skips the restore prompt.
         let started_at = Instant::now();
         tokio::spawn(async move {
+            // Owned by this task so the proxy relay lives exactly as long as the browser.
+            let _relay = relay;
             tokio::select! {
                 _ = child.wait() => {}
                 _ = rx.recv() => {

@@ -1,10 +1,11 @@
 [package]
-name = "brproxies"
-version = "1.0.9"
-description = "A Tauri App"
-authors = ["you"]
+name = "veilo-browser"
+version = "0.1.0"
+description = "Veilo Browser - antidetect browser for Veilo proxies"
+authors = ["Veilo"]
+license = "MIT"
 edition = "2021"
-default-run = "brproxies"
+default-run = "veilo-browser"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -12,7 +13,7 @@ default-run = "brproxies"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "brproxies_launcher_lib"
+name = "veilo_browser_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -37,7 +38,7 @@ axum = "0.7"
 jsonwebtoken = "9"
 # Cookie import/export from the profile's Chromium Cookies SQLite DB.
 # Values are v10 (AES-128-CBC) with a SHA-256 domain prefix; the OSCrypt
-# key is fixed because BrProxies runs with --use-mock-keychain (patch 0041).
+# key is fixed by --use-mock-keychain (macOS) / --password-store=basic (Linux).
 rusqlite = { version = "0.32", features = ["bundled"] }
 aes = "0.8"
 cbc = { version = "0.1", features = ["alloc"] }
@@ -48,8 +49,7 @@ sha2 = "0.10"
 chrono = { version = "0.4", features = ["clock", "serde"] }
 getrandom = "0.2"
 aes-gcm = "0.10"
-# Self-bootstrapping runtime: zip extraction of the chrome bundle
-# downloaded from Cloudflare R2 on first launch (src/runtime.rs).
+# Unpacks the browser engine archive downloaded on first launch (src/runtime.rs).
 zip = { version = "2", default-features = false, features = ["deflate"] }
 
 [target.'cfg(unix)'.dependencies]

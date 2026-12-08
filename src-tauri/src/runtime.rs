@@ -1,462 +1,193 @@
-//! Self-bootstrapping runtime: download BrProxies browser + Widevine from R2.
-//! Emits `runtime:progress` and `runtime:done` events to the Tauri frontend.
+//! Engine runtime: downloads the pinned fingerprint-chromium release from GitHub,
+//! verifies its SHA-256 and unpacks it. Emits `runtime:progress` / `runtime:done`.
 
+use crate::engine::{self, EngineArchive, ENGINE_VERSION};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 use tauri::{Emitter, Window};
 use tokio::io::AsyncWriteExt;
 
-const PUB_BASE: &str = "https://pub-e57a7c60f6934eb09a6600bf2fc59cdc.r2.dev";
-const LAUNCHER_RELEASE_REPO: &str = "hoatv2211/BrProxies";
-/// Chromium version baked into the current bundle (used for Mac Framework path).
-const CHROMIUM_VERSION: &str = "148.0.7778.216";
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct ArchiveSpec {
-    pub key: String,
-    pub label: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct PlatformSpec {
-    pub browser: ArchiveSpec,
-    pub widevine: Option<ArchiveSpec>,
-}
-
-/// Archives required for this host; None on unsupported platforms.
-pub fn host_spec() -> Option<PlatformSpec> {
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    return Some(PlatformSpec {
-        browser: ArchiveSpec {
-            key: "ShardX-Mac-arm64.zip".into(),
-            label: "BrProxies browser (macOS arm64)".into(),
-        },
-        widevine: Some(ArchiveSpec {
-            key: "ShardX-Widevine-Mac-arm64.zip".into(),
-            label: "Widevine CDM".into(),
-        }),
-    });
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    return Some(PlatformSpec {
-        browser: ArchiveSpec {
-            key: "ShardX-Windows.zip".into(),
-            label: "BrProxies browser (Windows x64)".into(),
-        },
-        widevine: Some(ArchiveSpec {
-            key: "ShardX-Widevine-Win.zip".into(),
-            label: "Widevine CDM".into(),
-        }),
-    });
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    return Some(PlatformSpec {
-        browser: ArchiveSpec {
-            key: "ShardX-Linux.zip".into(),
-            label: "BrProxies browser (Linux x64)".into(),
-        },
-        widevine: Some(ArchiveSpec {
-            key: "ShardX-Widevine-Linux.zip".into(),
-            label: "Widevine CDM".into(),
-        }),
-    });
-    #[allow(unreachable_code)]
-    None
-}
+const LAUNCHER_RELEASE_REPO: &str = "veilonow/browser";
 
 /// Runtime dir under the platform data dir; kept outside the launcher bundle.
 pub fn runtime_dir() -> Result<PathBuf> {
     let base = dirs::data_dir().context("platform data dir not available")?;
-    let root = base.join("brproxies-launcher");
-    let legacy = base.join("shardx-launcher");
-    if !root.exists() && legacy.exists() {
-        std::fs::rename(&legacy, &root).or_else(|_| {
-            std::fs::create_dir_all(&root)?;
-            Ok::<(), std::io::Error>(())
-        })?;
-    }
-    Ok(root.join("runtime"))
+    Ok(base.join(crate::store::APP_DIR).join("runtime"))
 }
 
-/// Path to the chrome binary inside the extracted runtime.
+fn engine_root() -> Result<PathBuf> {
+    Ok(runtime_dir()?.join("engine"))
+}
+
+/// Path to the browser executable inside the unpacked engine.
 pub fn binary_path() -> Result<PathBuf> {
-    let base = runtime_dir()?;
-    #[cfg(target_os = "macos")]
-    return Ok(base
-        .join("ShardX-Mac-arm64")
-        .join("ShardX.app")
-        .join("Contents")
-        .join("MacOS")
-        .join("ShardX"));
-    #[cfg(target_os = "windows")]
-    return Ok(base.join("ShardX-Windows").join("chrome.exe"));
-    #[cfg(target_os = "linux")]
-    return Ok(base.join("ShardX-Linux").join("chrome"));
+    let a = engine::host_archive().context("no engine build for this platform")?;
+    Ok(engine_root()?.join(a.top_dir).join(a.exe))
 }
 
-#[cfg(target_os = "windows")]
-pub fn runtime_has_bad_branding_patch() -> Result<bool> {
-    const BAD_BRAND: &[u8] = b"BrProxies Browser";
-    const UPSTREAM_BRAND: &[u8] = b"ShardX Browser";
-    let dll = runtime_dir()?.join("ShardX-Windows").join("chrome.dll");
-    if !dll.exists() {
-        return Ok(false);
-    }
-    let bytes = fs::read(&dll)?;
-    if find_bytes(&bytes, BAD_BRAND).is_some() {
-        return Ok(true);
-    }
-    Ok(count_bytes(&bytes, UPSTREAM_BRAND) != 1)
+#[derive(Serialize, Deserialize, Default)]
+struct Manifest {
+    engine_version: Option<String>,
 }
 
-#[cfg(not(target_os = "windows"))]
-pub fn runtime_has_bad_branding_patch() -> Result<bool> {
-    Ok(false)
-}
-
-fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
-}
-
-fn count_bytes(haystack: &[u8], needle: &[u8]) -> usize {
-    haystack
-        .windows(needle.len())
-        .filter(|window| *window == needle)
-        .count()
-}
 fn manifest_path() -> Result<PathBuf> {
     Ok(runtime_dir()?.join("manifest.json"))
 }
 
-// Bundled fingerprint library (cross-platform); seeds fingerprints dir on first run.
-const FINGERPRINTS_ARCHIVE_KEY: &str = "ShardX-Fingerprints.zip";
-const FINGERPRINTS_TOP_DIR: &str = "shardx-fingerprints";
-
-#[derive(Serialize, Deserialize, Clone, Debug, Default)]
-struct Manifest {
-    browser_etag: Option<String>,
-    widevine_etag: Option<String>,
-    fingerprints_etag: Option<String>,
-}
-
 fn load_manifest() -> Manifest {
-    let Ok(p) = manifest_path() else {
-        return Manifest::default();
-    };
-    fs::read_to_string(p)
+    manifest_path()
         .ok()
+        .and_then(|p| fs::read_to_string(p).ok())
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
 }
 
-fn save_manifest(m: &Manifest) -> Result<()> {
-    let p = manifest_path()?;
-    fs::create_dir_all(p.parent().unwrap())?;
-    fs::write(p, serde_json::to_string_pretty(m)?)?;
-    Ok(())
-}
-
 #[derive(Serialize, Clone, Debug)]
 pub struct RuntimeStatus {
+    /// False where no engine build exists for this OS; launches then need a manual path.
+    pub supported: bool,
     pub installed: bool,
     pub binary_path: Option<PathBuf>,
-    pub installed_browser_etag: Option<String>,
-    pub remote_browser_etag: Option<String>,
+    pub installed_version: Option<String>,
+    pub engine_version: String,
     pub update_available: bool,
-    pub spec: Option<PlatformSpec>,
-    /// True once the fingerprint library bundle has been extracted.
-    pub fingerprints_installed: bool,
-}
-
-async fn head_etag(url: &str) -> Result<Option<String>> {
-    let resp = reqwest::Client::new().head(url).send().await?;
-    Ok(resp
-        .headers()
-        .get("etag")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.trim_matches('"').to_string()))
 }
 
 #[tauri::command]
 pub async fn runtime_status() -> Result<RuntimeStatus, String> {
-    let spec = host_spec();
-    let installed = binary_path().map(|p| p.exists()).unwrap_or(false);
-    let m = load_manifest();
-    let remote = if let Some(s) = &spec {
-        head_etag(&format!("{PUB_BASE}/{}", s.browser.key))
-            .await
-            .unwrap_or(None)
-    } else {
-        None
-    };
-    let update_available = match (&m.browser_etag, &remote) {
-        (Some(a), Some(b)) => a != b,
-        // Don't flag update when R2 unreachable but binary exists.
-        (None, _) => !installed,
-        _ => false,
-    };
-    // Stamp present AND dir has ≥1 .json (catches user-nuked dir).
-    let fingerprints_installed = m.fingerprints_etag.is_some()
-        && crate::store::fingerprints_dir()
-            .map(|d| {
-                fs::read_dir(&d)
-                    .map(|it| {
-                        it.flatten()
-                            .any(|e| e.path().extension().and_then(|s| s.to_str()) == Some("json"))
-                    })
-                    .unwrap_or(false)
-            })
-            .unwrap_or(false);
-
+    let supported = engine::host_archive().is_some();
+    let path = binary_path().ok().filter(|p| p.exists());
+    let installed_version = load_manifest().engine_version;
+    let installed = path.is_some();
     Ok(RuntimeStatus {
+        supported,
         installed,
-        binary_path: if installed { binary_path().ok() } else { None },
-        installed_browser_etag: m.browser_etag,
-        remote_browser_etag: remote,
-        update_available,
-        spec,
-        fingerprints_installed,
+        update_available: installed && installed_version.as_deref() != Some(ENGINE_VERSION),
+        binary_path: path,
+        installed_version,
+        engine_version: ENGINE_VERSION.to_string(),
     })
 }
 
 #[tauri::command]
 pub async fn runtime_install(window: Window, force: bool) -> Result<RuntimeStatus, String> {
-    let spec = host_spec().ok_or("Host platform has no published BrProxies archive")?;
-    let base = runtime_dir().map_err(|e| e.to_string())?;
-    fs::create_dir_all(&base).map_err(|e| e.to_string())?;
-
-    let installed_now = binary_path().map(|p| p.exists()).unwrap_or(false);
-    let local = load_manifest();
-
-    // Skip browser when binary on disk and etag matches remote (unless forced).
-    let need_browser = if force || !installed_now {
-        true
-    } else {
-        let remote = head_etag(&format!("{PUB_BASE}/{}", spec.browser.key))
-            .await
-            .map_err(|e| e.to_string())?;
-        local.browser_etag.as_ref() != remote.as_ref()
-    };
-    let browser_etag = if need_browser {
-        download_and_extract(&window, &spec.browser, &base)
-            .await
-            .map_err(|e| e.to_string())?
-    } else {
-        local.browser_etag.clone().unwrap_or_default()
-    };
-
-    let widevine_etag = if let Some(wv) = &spec.widevine {
-        // Re-download Widevine only when browser changed or manifest lacks a stamp.
-        if need_browser || local.widevine_etag.is_none() {
-            let etag = download_and_extract(&window, wv, &base)
-                .await
-                .map_err(|e| e.to_string())?;
-            place_widevine(&base).map_err(|e| e.to_string())?;
-            Some(etag)
-        } else {
-            local.widevine_etag.clone()
-        }
-    } else {
-        None
-    };
-
-    // Additive fingerprint seed (preserves user edits); skipped when etag matches.
-    let fp_etag = install_fingerprints(&window, force, local.fingerprints_etag.as_deref())
-        .await
-        .map_err(|e| e.to_string())?
-        .or(local.fingerprints_etag);
-
-    save_manifest(&Manifest {
-        browser_etag: Some(browser_etag),
-        widevine_etag,
-        fingerprints_etag: fp_etag,
-    })
-    .map_err(|e| e.to_string())?;
-
+    install(&window, force).await.map_err(|e| format!("{e:#}"))?;
     let _ = window.emit("runtime:done", ());
     runtime_status().await
 }
 
-/// Download + seed fingerprint library; `force=true` overwrites, `false` is additive.
-async fn install_fingerprints(
-    window: &Window,
-    force: bool,
-    local_etag: Option<&str>,
-) -> Result<Option<String>> {
-    let url = format!("{PUB_BASE}/{FINGERPRINTS_ARCHIVE_KEY}");
-
-    if !force {
-        if let (Some(local), Some(remote)) =
-            (local_etag, head_etag(&url).await.ok().flatten().as_deref())
-        {
-            if local == remote {
-                return Ok(None);
-            }
-        }
+async fn install(window: &Window, force: bool) -> Result<()> {
+    let archive = engine::host_archive().context("No browser engine build for this platform")?;
+    let status = runtime_status().await.map_err(anyhow::Error::msg)?;
+    if status.installed && !status.update_available && !force {
+        return Ok(());
     }
+    let root = engine_root()?;
+    fs::create_dir_all(&root)?;
+    let tmp = runtime_dir()?.join(format!("{}.part", archive.file));
+    download_verified(window, &archive, &tmp).await?;
 
-    let dir = crate::store::fingerprints_dir()?;
-    let spec = ArchiveSpec {
-        key: FINGERPRINTS_ARCHIVE_KEY.into(),
-        label: "Fingerprint library".into(),
-    };
-    // Stage outside fingerprints_dir to keep the zip wrapper dir out of the library.
-    let staging = dir.join(".staging");
+    progress(window, "extract", 1, 1);
+    // Unpack beside the live copy, then swap, so a failed update leaves the old engine usable.
+    let staging = runtime_dir()?.join("engine.staging");
     let _ = fs::remove_dir_all(&staging);
     fs::create_dir_all(&staging)?;
-    let etag = download_and_extract(window, &spec, &staging).await?;
-
-    let src = staging.join(FINGERPRINTS_TOP_DIR);
-    let walk = if src.exists() { src } else { staging.clone() };
-    let mut added = 0;
-    let mut overwritten = 0;
-    let mut skipped_existing = 0;
-    for ent in fs::read_dir(&walk)? {
-        let ent = ent?;
-        let p = ent.path();
-        if p.extension().and_then(|s| s.to_str()) != Some("json") {
-            continue;
-        }
-        let dst = dir.join(p.file_name().unwrap());
-        match (dst.exists(), force) {
-            (true, false) => {
-                skipped_existing += 1;
-            }
-            (true, true) => {
-                fs::copy(&p, &dst)?;
-                overwritten += 1;
-            }
-            (false, _) => {
-                fs::copy(&p, &dst)?;
-                added += 1;
-            }
-        }
+    let (zip, dest, file) = (tmp.clone(), staging.clone(), archive.file);
+    tokio::task::spawn_blocking(move || extract(&zip, &dest, file)).await??;
+    let _ = fs::remove_file(&tmp);
+    if !staging.join(archive.top_dir).join(archive.exe).exists() {
+        anyhow::bail!("engine archive did not contain {}/{}", archive.top_dir, archive.exe);
     }
-    let _ = fs::remove_dir_all(&staging);
-    eprintln!(
-        "[runtime] fingerprints sync: added={added} overwritten={overwritten} kept-existing={skipped_existing}"
-    );
-    Ok(Some(etag))
+    let _ = fs::remove_dir_all(&root);
+    fs::rename(&staging, &root).context("move engine into place")?;
+    #[cfg(unix)]
+    fix_unix_exec_bits(&root);
+
+    fs::write(
+        manifest_path()?,
+        serde_json::to_string_pretty(&Manifest {
+            engine_version: Some(ENGINE_VERSION.to_string()),
+        })?,
+    )?;
+    Ok(())
 }
 
-/// Stream archive → temp file → extract; emits `runtime:progress` events.
-async fn download_and_extract(window: &Window, spec: &ArchiveSpec, base: &Path) -> Result<String> {
-    let url = format!("{PUB_BASE}/{}", spec.key);
-    let mut resp = reqwest::Client::new()
-        .get(&url)
-        .send()
-        .await?
-        .error_for_status()?;
-    let total = resp.content_length().unwrap_or(0);
-    let etag = resp
-        .headers()
-        .get("etag")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.trim_matches('"').to_string())
-        .unwrap_or_default();
-
-    let tmp = base.join(format!("{}.tmp", spec.key));
-    {
-        let mut out = tokio::fs::File::create(&tmp).await?;
-        let mut received: u64 = 0;
-        let mut last_pct: u64 = u64::MAX;
-        while let Some(chunk) = resp.chunk().await? {
-            out.write_all(&chunk).await?;
-            received += chunk.len() as u64;
-            // Emit once per integer percent.
-            let pct = if total > 0 { received * 100 / total } else { 0 };
-            if pct != last_pct {
-                last_pct = pct;
-                let _ = window.emit(
-                    "runtime:progress",
-                    serde_json::json!({
-                        "label": spec.label,
-                        "phase": "download",
-                        "received": received,
-                        "total": total,
-                        "percent": pct,
-                    }),
-                );
-            }
-        }
-        out.flush().await?;
-    }
-
+fn progress(window: &Window, phase: &str, received: u64, total: u64) {
+    let percent = if total > 0 { received * 100 / total } else { 0 };
     let _ = window.emit(
         "runtime:progress",
         serde_json::json!({
-            "label": spec.label,
-            "phase": "extract",
-            "received": total,
+            "label": format!("Browser engine {ENGINE_VERSION}"),
+            "phase": phase,
+            "received": received,
             "total": total,
-            "percent": 100,
+            "percent": percent,
         }),
     );
+}
 
-    let zip_path = tmp.clone();
-    let dest = base.to_path_buf();
-    tokio::task::spawn_blocking(move || -> Result<()> {
-        // On macOS / Linux shell out to the system `unzip`: the Rust `zip`
-        // crate's `extract()` does not restore symlinks (rewrites them as
-        // text files) or +x bits, and Linux archives that store entries
-        // out-of-order vs. their parent dirs trip its file-create with
-        // ENOENT ("os error 2") before the parent dir entry is processed.
-        // `unzip` handles all three correctly.
-        #[cfg(unix)]
-        {
-            use std::process::Command;
-            fs::create_dir_all(&dest)?;
-            let out = Command::new("unzip")
-                .arg("-q")
-                .arg("-o")
-                .arg(&zip_path)
-                .arg("-d")
-                .arg(&dest)
-                .output()
-                .map_err(|e| anyhow::anyhow!(
-                    "system `unzip` not found ({e}); install with `apt install unzip` / `brew install unzip`"
-                ))?;
-            // unzip exit codes: 0 = clean, 1 = warnings (e.g. archives
-            // zipped on Windows have backslashes; extraction still
-            // completes correctly), 2+ = real fatal errors per unzip(1).
-            let code = out.status.code().unwrap_or(-1);
-            if code > 1 {
-                let stderr = String::from_utf8_lossy(&out.stderr);
-                anyhow::bail!(
-                    "unzip failed for {} (exit {}): {}",
-                    zip_path.display(),
-                    code,
-                    stderr.trim()
-                );
-            }
-            return Ok(());
-        }
-        #[cfg(not(unix))]
-        {
-            let f = fs::File::open(&zip_path)?;
-            let mut archive = zip::ZipArchive::new(f)?;
-            archive.extract(&dest)?;
-            Ok(())
-        }
-    })
-    .await??;
-
-    let _ = fs::remove_file(&tmp);
-
-    // Linux/mac archives produced on Windows lose every Unix exec bit;
-    // restore +x on every ELF/Mach-O file under the runtime tree (not
-    // just the main binary — chrome spawns chrome_crashpad_handler,
-    // chrome_sandbox, etc., and they all need the exec bit).
-    #[cfg(unix)]
-    {
-        if let Ok(root) = runtime_dir() {
-            fix_unix_exec_bits(&root);
+async fn download_verified(window: &Window, archive: &EngineArchive, dest: &Path) -> Result<()> {
+    let url = engine::download_url(archive);
+    let mut resp = reqwest::Client::builder()
+        .user_agent("veilo-browser")
+        .build()?
+        .get(&url)
+        .send()
+        .await?
+        .error_for_status()
+        .with_context(|| format!("download {url}"))?;
+    let total = resp.content_length().unwrap_or(0);
+    let mut out = tokio::fs::File::create(dest).await?;
+    let mut hasher = Sha256::new();
+    let (mut received, mut last_pct) = (0u64, u64::MAX);
+    while let Some(chunk) = resp.chunk().await? {
+        hasher.update(&chunk);
+        out.write_all(&chunk).await?;
+        received += chunk.len() as u64;
+        let pct = if total > 0 { received * 100 / total } else { 0 };
+        if pct != last_pct {
+            last_pct = pct;
+            progress(window, "download", received, total);
         }
     }
+    out.flush().await?;
+    drop(out);
+    let digest = hex(&hasher.finalize());
+    if digest != archive.sha256 {
+        let _ = fs::remove_file(dest);
+        anyhow::bail!(
+            "engine download failed verification (sha256 {digest}, expected {})",
+            archive.sha256
+        );
+    }
+    Ok(())
+}
 
-    Ok(etag)
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn extract(archive: &Path, dest: &Path, file: &str) -> Result<()> {
+    if file.ends_with(".zip") {
+        let mut zip = zip::ZipArchive::new(fs::File::open(archive)?)?;
+        zip.extract(dest)?;
+        return Ok(());
+    }
+    // tar.xz (Linux): the system tar keeps symlinks and exec bits.
+    let status = std::process::Command::new("tar")
+        .arg("-xJf")
+        .arg(archive)
+        .arg("-C")
+        .arg(dest)
+        .status()
+        .context("run tar to unpack the engine")?;
+    if !status.success() {
+        anyhow::bail!("tar failed to unpack {}", archive.display());
+    }
+    Ok(())
 }
 
 /// First-4-bytes magic check; matches ELF + every Mach-O flavour.
@@ -510,64 +241,6 @@ fn fix_unix_exec_bits(root: &Path) {
     walk(root, MAGIC);
 }
 
-/// Move Widevine to `<Framework>.framework/Versions/<ver>/Libraries/WidevineCdm/`.
-#[cfg(target_os = "macos")]
-fn place_widevine(base: &Path) -> Result<()> {
-    let src = base.join("ShardX-Widevine-Mac-arm64").join("WidevineCdm");
-    if !src.exists() {
-        return Ok(());
-    }
-    let dst = base
-        .join("ShardX-Mac-arm64")
-        .join("ShardX.app")
-        .join("Contents")
-        .join("Frameworks")
-        .join("ShardX Framework.framework")
-        .join("Versions")
-        .join(CHROMIUM_VERSION)
-        .join("Libraries")
-        .join("WidevineCdm");
-    if dst.exists() {
-        let _ = fs::remove_dir_all(&dst);
-    }
-    fs::create_dir_all(dst.parent().context("widevine parent")?)?;
-    fs::rename(&src, &dst)?;
-    let _ = fs::remove_dir(base.join("ShardX-Widevine-Mac-arm64"));
-    Ok(())
-}
-
-/// Windows flat layout: WidevineCdm/ sits beside chrome.exe.
-#[cfg(target_os = "windows")]
-fn place_widevine(base: &Path) -> Result<()> {
-    let src = base.join("ShardX-Widevine-Win").join("WidevineCdm");
-    if !src.exists() {
-        return Ok(());
-    }
-    let dst = base.join("ShardX-Windows").join("WidevineCdm");
-    if dst.exists() {
-        let _ = fs::remove_dir_all(&dst);
-    }
-    fs::rename(&src, &dst)?;
-    let _ = fs::remove_dir(base.join("ShardX-Widevine-Win"));
-    Ok(())
-}
-
-/// Linux: WidevineCdm/ next to chrome binary (flat layout).
-#[cfg(target_os = "linux")]
-fn place_widevine(base: &Path) -> Result<()> {
-    let src = base.join("ShardX-Widevine-Linux").join("WidevineCdm");
-    if !src.exists() {
-        return Ok(());
-    }
-    let dst = base.join("ShardX-Linux").join("WidevineCdm");
-    if dst.exists() {
-        let _ = fs::remove_dir_all(&dst);
-    }
-    fs::rename(&src, &dst)?;
-    let _ = fs::remove_dir(base.join("ShardX-Widevine-Linux"));
-    Ok(())
-}
-
 // ---- launcher self-update check ----
 
 #[derive(Serialize, Clone, Debug)]
@@ -611,7 +284,7 @@ pub async fn launcher_update_check(app: tauri::AppHandle) -> Result<LauncherVers
 
     let url = format!("https://api.github.com/repos/{LAUNCHER_RELEASE_REPO}/releases/latest");
     let client = match reqwest::Client::builder()
-        .user_agent(format!("brproxies/{current}"))
+        .user_agent(format!("veilo-browser/{current}"))
         .build()
     {
         Ok(c) => c,

@@ -5,7 +5,7 @@ use std::fs;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct Settings {
-    /// Absolute path to the BrProxies browser executable.
+    /// Optional override for the browser engine executable.
     pub browser_path: Option<String>,
     /// Theme: "dark" (default) or "light".
     #[serde(default = "default_theme")]
@@ -15,7 +15,7 @@ pub struct Settings {
     #[serde(default)]
     pub geo_checker: Option<String>,
     /// "fingerprint" (use the screen from the bound fingerprint) or
-    /// "real" (let BrProxies use the host's real screen).
+    /// "real". Unused by the current engine; kept so old settings files load.
     #[serde(default)]
     pub screen_resolution_mode: Option<String>,
 

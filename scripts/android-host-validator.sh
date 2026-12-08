@@ -2,11 +2,11 @@
 set -euo pipefail
 
 IMAGE="${REDROID_IMAGE:-redroid/redroid:12.0.0-latest}"
-NAME="${REDROID_TEST_NAME:-brproxies-redroid-validator}"
-VOLUME="${REDROID_TEST_VOLUME:-brproxies_redroid_validator_data}"
+NAME="${REDROID_TEST_NAME:-veilo-redroid-validator}"
+VOLUME="${REDROID_TEST_VOLUME:-veilo_redroid_validator_data}"
 PORT="${REDROID_TEST_PORT:-5555}"
 
-echo "== BrProxies Android host validator =="
+echo "== Veilo Browser Android host validator =="
 echo "image=$IMAGE name=$NAME port=$PORT"
 
 command -v docker >/dev/null || { echo "FAIL docker missing"; exit 1; }
@@ -49,9 +49,9 @@ done
 BOOTED="$(adb -s "127.0.0.1:${PORT}" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
 [ "$BOOTED" = "1" ] || { docker logs "$NAME" --tail=120; echo "FAIL Android did not boot"; exit 1; }
 
-adb -s "127.0.0.1:${PORT}" exec-out screencap -p >/tmp/brproxies-redroid-validator.png
-[ -s /tmp/brproxies-redroid-validator.png ] || { echo "FAIL screenshot empty"; exit 1; }
+adb -s "127.0.0.1:${PORT}" exec-out screencap -p >/tmp/veilo-redroid-validator.png
+[ -s /tmp/veilo-redroid-validator.png ] || { echo "FAIL screenshot empty"; exit 1; }
 
-echo "PASS screenshot /tmp/brproxies-redroid-validator.png"
+echo "PASS screenshot /tmp/veilo-redroid-validator.png"
 echo "PASS host can run ReDroid MVP"
 echo "cleanup: docker rm -f $NAME && docker volume rm $VOLUME"

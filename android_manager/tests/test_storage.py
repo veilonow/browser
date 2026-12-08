@@ -7,8 +7,8 @@ def test_create_and_list_instance(tmp_path):
     created = store.create_instance(
         AndroidInstanceCreate(name="phone-1", image="redroid/redroid:12.0.0-latest", proxy_id=None),
         adb_port=5555,
-        container_name="brproxies-android-phone-1",
-        volume_name="brproxies_android_phone_1_data",
+        container_name="veilo-android-phone-1",
+        volume_name="veilo_android_phone_1_data",
     )
     assert created.name == "phone-1"
     assert created.status == "created"
@@ -20,8 +20,8 @@ def test_status_proxy_and_delete(tmp_path):
     created = store.create_instance(
         AndroidInstanceCreate(name="phone-2", image="redroid/redroid:12.0.0-latest"),
         adb_port=5556,
-        container_name="brproxies-android-phone-2",
-        volume_name="brproxies_android_phone_2_data",
+        container_name="veilo-android-phone-2",
+        volume_name="veilo_android_phone_2_data",
     )
     assert store.set_status(created.id, "running").status == "running"
     assert store.set_proxy(created.id, "127.0.0.1:8080").proxy_id == "127.0.0.1:8080"
@@ -34,8 +34,8 @@ def test_store_releases_sqlite_file_handle(tmp_path):
     created = store.create_instance(
         AndroidInstanceCreate(name="phone-3", image="redroid/redroid:12.0.0-latest"),
         adb_port=5557,
-        container_name="brproxies-android-phone-3",
-        volume_name="brproxies_android_phone_3_data",
+        container_name="veilo-android-phone-3",
+        volume_name="veilo_android_phone_3_data",
     )
     store.set_status(created.id, "running")
     store.set_proxy(created.id, "127.0.0.1:8080")
@@ -48,18 +48,18 @@ def test_adopt_instance_upserts_by_adb_port(tmp_path):
     store = AndroidStore(str(tmp_path / "android.sqlite3"))
 
     created = store.adopt_instance(
-        name="brproxies_android_phone_1_5558",
+        name="veilo_android_phone_1_5558",
         image="system-images;android-35;google_apis_playstore;x86_64",
         adb_port=5558,
-        container_name="brproxies_android_phone_1_5558",
-        volume_name="brproxies_android_phone_1_5558_data",
+        container_name="veilo_android_phone_1_5558",
+        volume_name="veilo_android_phone_1_5558_data",
     )
     updated = store.adopt_instance(
-        name="brproxies_android_phone_1_5558",
+        name="veilo_android_phone_1_5558",
         image="system-images;android-35;google_apis;x86_64",
         adb_port=5558,
-        container_name="brproxies_android_phone_1_5558",
-        volume_name="brproxies_android_phone_1_5558_data",
+        container_name="veilo_android_phone_1_5558",
+        volume_name="veilo_android_phone_1_5558_data",
     )
 
     assert updated.id == created.id
@@ -73,8 +73,8 @@ def test_adopt_instance_upserts_by_container_name(tmp_path):
         name="phone-a",
         image="system-images;android-35;google_apis;x86_64",
         adb_port=5556,
-        container_name="brproxies_android_phone_a_5556",
-        volume_name="brproxies_android_phone_a_5556_data",
+        container_name="veilo_android_phone_a_5556",
+        volume_name="veilo_android_phone_a_5556_data",
         status="stopped",
     )
 
@@ -82,8 +82,8 @@ def test_adopt_instance_upserts_by_container_name(tmp_path):
         name="phone-a",
         image="system-images;android-35;google_apis;x86_64",
         adb_port=5558,
-        container_name="brproxies_android_phone_a_5556",
-        volume_name="brproxies_android_phone_a_5556_data",
+        container_name="veilo_android_phone_a_5556",
+        volume_name="veilo_android_phone_a_5556_data",
         status="running",
     )
 

@@ -1,8 +1,8 @@
-# BrProxies MCP Server
+# Veilo Browser MCP Server
 
-MCP server for letting AI clients control BrProxies browser profiles through:
+MCP server for letting AI clients control Veilo Browser browser profiles through:
 
-- the local BrProxies Automation API on `http://127.0.0.1:40325`;
+- the local Veilo Browser Automation API on `http://127.0.0.1:40325`;
 - CDP connections to launched browser profiles through patchright.
 
 This MCP server controls browser profiles, proxies, fingerprints, folders,
@@ -14,7 +14,7 @@ Settings, but you still install dependencies and register it in your MCP client.
 
 ## Install
 
-`connectOverCDP` connects to the browser already launched by BrProxies, so the
+`connectOverCDP` connects to the browser already launched by Veilo Browser, so the
 patchright browser download is not needed:
 
 ```bash
@@ -35,12 +35,12 @@ npm.cmd install
 ```json
 {
   "mcpServers": {
-    "brproxies": {
+    "veilo": {
       "command": "node",
       "args": ["/ABSOLUTE/PATH/mcp/index.js"],
       "env": {
-        "BRPROXIES_API": "http://127.0.0.1:40325",
-        "BRPROXIES_TOKEN": "<Bearer token from BrProxies Settings>"
+        "VEILO_API": "http://127.0.0.1:40325",
+        "VEILO_TOKEN": "<Bearer token from Veilo Browser Settings>"
       }
     }
   }
@@ -52,7 +52,7 @@ npm.cmd install
 Set `MCP_HTTP_PORT` to serve HTTP at `http://127.0.0.1:<port>/mcp`:
 
 ```bash
-MCP_HTTP_PORT=40327 BRPROXIES_API=http://127.0.0.1:40325 BRPROXIES_TOKEN=<token> node index.js
+MCP_HTTP_PORT=40327 VEILO_API=http://127.0.0.1:40325 VEILO_TOKEN=<token> node index.js
 ```
 
 Use a different port from ProxyPool (`40326`) and Android Manager when both are
@@ -62,11 +62,10 @@ running.
 
 | Var | Default | Notes |
 | --- | ------- | ----- |
-| `BRPROXIES_API` | `http://127.0.0.1:40325` | Launcher Automation API base URL. |
-| `BRPROXIES_TOKEN` | none | Bearer token from Settings. Required. |
+| `VEILO_API` | `http://127.0.0.1:40325` | Launcher Automation API base URL. |
+| `VEILO_TOKEN` | none | Bearer token from Settings. Required. |
 | `MCP_HTTP_PORT` | none | When set, serve HTTP instead of stdio. |
 
-Legacy `SHARDX_API` and `SHARDX_TOKEN` still work as aliases.
 
 ## Tools
 
@@ -92,7 +91,7 @@ Account Keeper accepts local file paths only. Put
 send credentials through MCP. Creating a job requires
 `authorize_password_change: true`. Responses contain only redacted job IDs,
 states, stages, canonical error codes, counts, timestamps, and verification
-presence. BrProxies processes one job at a time in FIFO order. After an app
+presence. Veilo Browser processes one job at a time in FIFO order. After an app
 restart, an interrupted job becomes `recovery_required` and must be resumed
 explicitly; it never auto-resumes.
 

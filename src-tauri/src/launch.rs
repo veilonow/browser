@@ -1,6 +1,6 @@
 use crate::{
     process::{self, Tracker},
-    profile, proxy, settings, store,
+    profile, proxy, settings,
 };
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
@@ -12,9 +12,9 @@ pub struct LaunchOutcome {
     pub cdp: Option<process::CdpInfo>,
 }
 
-/// Resolve the BrProxies browser executable from settings, runtime cache, or dev guess.
+/// Resolve the browser executable: Settings override, then the downloaded engine.
 pub fn resolve_binary() -> Result<PathBuf> {
-    if let Some(p) = settings::load()?.browser_path {
+    if let Some(p) = settings::load()?.browser_path.filter(|p| !p.trim().is_empty()) {
         let pb = PathBuf::from(p);
         if pb.exists() {
             return Ok(pb);
@@ -25,17 +25,7 @@ pub fn resolve_binary() -> Result<PathBuf> {
             return Ok(pb);
         }
     }
-    #[cfg(target_os = "macos")]
-    let guess = "/Users/kritos/Documents/GitHub/BrProxiesBrowser/build/src/out/Release_GN_arm64/BrProxies.app/Contents/MacOS/BrProxies";
-    #[cfg(target_os = "windows")]
-    let guess = "C:\\Program Files\\BrProxies\\BrProxies.exe";
-    #[cfg(target_os = "linux")]
-    let guess = "/opt/brproxies/brproxies";
-    let pb = PathBuf::from(guess);
-    if pb.exists() {
-        return Ok(pb);
-    }
-    anyhow::bail!("BrProxies browser not installed yet - open Settings to download, or configure Browser path manually")
+    anyhow::bail!("Browser engine not installed yet - open Settings to download it, or set the Browser path manually")
 }
 
 pub async fn launch_profile(
@@ -55,133 +45,39 @@ pub async fn launch_profile(
         .and_then(|pid| proxy::get(pid).ok().flatten())
         .or_else(|| stored.meta.inline_proxy.clone());
 
-    // Live UDP probe; QUIC/WebRTC gating uses current capability not stale cache.
-    let proxy_udp_ok = if let Some(p) = bound_proxy.as_ref() {
-        if matches!(p.kind, proxy::ProxyKind::Socks5) {
-            match proxy::probe_udp(p).await {
-                Ok(ms) => {
-                    eprintln!("[launcher] UDP relay OK ({ms} ms) for proxy {}", p.host);
-                    true
-                }
-                Err(e) => {
-                    let cached = proxy::latest_test(&p.id).and_then(|s| s.udp_ms).is_some();
-                    eprintln!(
-                        "[launcher] UDP probe failed for proxy {} ({e}); using cached={cached}",
-                        p.host
-                    );
-                    cached
-                }
-            }
-        } else {
-            false
-        }
-    } else {
-        false
-    };
-
-    // Strip `_meta` wrapper and resolve "auto" sentinels before serialising.
     let mut raw = stored.config.clone();
     raw.remove("_meta");
     resolve_auto_fields(&mut raw, bound_proxy.as_ref()).await;
-    let json = serde_json::to_string(&raw).context("serialize profile")?;
-
-    // Pass fingerprint by file path — inline JSON overflows Windows' 32767-char CreateProcess limit.
-    let fp_file = udd.join("fingerprint.json");
-    std::fs::write(&fp_file, &json).context("write fingerprint.json")?;
-
-    // Pre-warm Widevine CDM to avoid first-DRM-page component-updater stall.
-    if let Err(e) = install_widevine(&udd) {
-        eprintln!("[launcher] widevine pre-warm skipped: {e}");
-    }
 
     let mut cmd = tokio::process::Command::new(&bin);
-    cmd.arg(format!("--fingerprint-profile={}", fp_file.display()));
+    cmd.args(crate::engine::fingerprint_args(&raw, profile_id));
     cmd.arg(format!("--user-data-dir={}", udd.display()));
     cmd.arg("--no-first-run");
-
-    // Disable WebGPU when profile omits `webgpu` (matches real Linux Chrome).
-    let webgpu_present = raw.get("webgpu").map(|v| !v.is_null()).unwrap_or(false);
-    if !webgpu_present {
-        cmd.arg("--disable-features=WebGPU");
-    }
-
-    // Interactive launches: suppress crash bubble. Do not restore the previous
-    // session because the patched browser injects its upstream welcome tab.
+    cmd.arg("--no-default-browser-check");
+    // Fixed OSCrypt keys so cookies.rs can read and write the cookie store.
+    #[cfg(target_os = "linux")]
+    cmd.arg("--password-store=basic");
+    #[cfg(target_os = "macos")]
+    cmd.arg("--use-mock-keychain");
     if !headless && !enable_cdp {
         cmd.arg("--hide-crash-restore-bubble");
     }
 
+    // The engine cannot pass proxy credentials, so those go through a local relay.
+    let mut relay = None;
     if let Some(p) = bound_proxy.as_ref() {
-        cmd.arg(format!("--proxy-server={}", p.to_proxy_server_arg()));
-
-        // QUIC: enable only when proxy UDP relay verified; rely on Alt-Svc upgrade path.
-        if proxy_udp_ok {
-            cmd.arg("--enable-quic");
-            eprintln!(
-                "[launcher] QUIC enabled (Alt-Svc upgrade path): proxy {} UDP relay verified",
-                p.host
-            );
+        let server = if crate::relay::needs_relay(p) {
+            let r = crate::relay::start(p.clone()).await?;
+            let arg = r.proxy_server_arg();
+            relay = Some(r);
+            arg
         } else {
-            cmd.arg("--disable-quic");
-            eprintln!(
-                "[launcher] QUIC disabled: proxy {} has no working UDP relay",
-                p.host
-            );
-        }
-    }
-
-    // WebRTC IP policy: block / tcp_only / auto (auto = relay if UDP, else tcp_only).
-    let webrtc_mode = raw.get("webrtc").and_then(|v| v.as_str()).unwrap_or("auto");
-    let latest = bound_proxy.as_ref().and_then(|p| proxy::latest_test(&p.id));
-    // Live geo for ICE-candidate spoofing, cached snapshot as fallback.
-    let proxy_public_ip: Option<String> = if let Some(p) = bound_proxy.as_ref() {
-        match proxy::geo_check(p, None).await {
-            Ok(g) if !g.ip.is_empty() => Some(g.ip),
-            _ => latest
-                .as_ref()
-                .map(|s| s.ip.clone())
-                .filter(|ip| !ip.is_empty()),
-        }
-    } else {
-        None
-    };
-    match webrtc_mode {
-        "block" => {
-            cmd.arg("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
-            cmd.arg("--shardx-webrtc-policy=block");
-            eprintln!("[launcher] WebRTC blocked (servers stripped, relay-only, UDP off)");
-        }
-        "tcp_only" => {
-            cmd.arg("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
-            cmd.arg("--shardx-webrtc-policy=tcp_only");
-            if let Some(ip) = proxy_public_ip.as_deref() {
-                cmd.arg(format!("--shardx-webrtc-public-ip={ip}"));
-            }
-            eprintln!("[launcher] WebRTC: TCP-only (servers stripped, mDNS host only, UDP off)");
-        }
-        _ => {
-            if bound_proxy.is_none() {
-                // No proxy bound — let WebRTC use the host network natively
-                // (real IP shows in ICE candidates, which is what the user wants
-                // when they explicitly didn't bind a proxy).
-                eprintln!("[launcher] WebRTC auto -> native (no proxy bound)");
-            } else if !proxy_udp_ok {
-                cmd.arg("--force-webrtc-ip-handling-policy=disable_non_proxied_udp");
-                cmd.arg("--shardx-webrtc-policy=tcp_only");
-                if let Some(ip) = proxy_public_ip.as_deref() {
-                    cmd.arg(format!("--shardx-webrtc-public-ip={ip}"));
-                }
-                eprintln!("[launcher] WebRTC auto -> TCP-only (no proxied UDP available)");
-            } else {
-                eprintln!("[launcher] WebRTC auto -> through proxy UDP relay");
-            }
-        }
-    }
-
-    // Screen resolution mode: presence-only switch to use host monitor.
-    let s = settings::load()?;
-    if s.screen_resolution_mode.as_deref() == Some("real") {
-        cmd.arg("--shardx-real-screen");
+            p.to_proxy_server_arg()
+        };
+        cmd.arg(format!("--proxy-server={server}"));
+        // QUIC cannot ride an HTTP or SOCKS5 CONNECT tunnel; keep all traffic on TCP.
+        cmd.arg("--disable-quic");
+        eprintln!("[launcher] proxy {}:{} (relay={})", p.host, p.port, relay.is_some());
     }
 
     // CDP: port=0 makes Chrome pick free port and write DevToolsActivePort.
@@ -189,24 +85,10 @@ pub async fn launch_profile(
         let _ = std::fs::remove_file(udd.join("DevToolsActivePort"));
         cmd.arg("--remote-debugging-port=0");
         cmd.arg("--remote-allow-origins=*");
-
-        // Automation runs (Account Keeper) never use browser extensions, and on
-        // Windows the engine picks up externally-registered extensions from the
-        // registry (e.g. "Application Launcher For Drive"). Those inject content
-        // scripts into every page — breaking fingerprint isolation and stalling
-        // SPA renders the flow waits on (surfaced as navigation_failed). Block
-        // all extension loading for the automation session. This is session-only
-        // (no policy/registry writes) and does not touch interactive launches,
-        // where the user may deliberately install extensions into the profile.
-        cmd.arg("--disable-extensions");
     }
 
     if headless {
         cmd.arg("--headless=new");
-    }
-
-    if !headless && !enable_cdp {
-        cmd.arg("chrome://newtab//");
     }
 
     cmd.stdout(Stdio::null()).stderr(Stdio::null());
@@ -217,8 +99,8 @@ pub async fn launch_profile(
         // when a Tauri GUI app spawns the engine binary.
         cmd.creation_flags(0x08000000);
     }
-    let child = cmd.spawn().context("spawn BrProxies browser")?;
-    let pid = Tracker::shared().track(profile_id.to_string(), child, stored.meta.temporary);
+    let child = cmd.spawn().context("spawn browser engine")?;
+    let pid = Tracker::shared().track(profile_id.to_string(), child, stored.meta.temporary, relay);
 
     profile::touch_launched(profile_id, None)?;
 
@@ -466,82 +348,6 @@ async fn resolve_auto_fields(
             cfg.remove("geolocation");
         }
     }
-}
-
-/// Copy cached Widevine CDM into `<udd>/WidevineCdm/<version>/` (versioned layout
-/// required by Chromium's DefaultComponentInstaller). No-op if cache absent.
-fn install_widevine(udd: &Path) -> Result<()> {
-    let src = store::widevine_cache_dir()?;
-    if !src.exists() {
-        anyhow::bail!("cache dir absent ({})", src.display());
-    }
-    let manifest_path = src.join("manifest.json");
-    if !manifest_path.exists() {
-        anyhow::bail!("cache missing manifest.json — re-seed from a real Chrome");
-    }
-    let manifest_text = std::fs::read_to_string(&manifest_path)?;
-    let manifest: serde_json::Value =
-        serde_json::from_str(&manifest_text).context("parse widevine manifest.json")?;
-    let version = manifest
-        .get("version")
-        .and_then(|v| v.as_str())
-        .ok_or_else(|| anyhow::anyhow!("widevine manifest missing `version`"))?;
-
-    let widevine_root = udd.join("WidevineCdm");
-    let versioned = widevine_root.join(version);
-    if versioned.exists() {
-        return Ok(());
-    }
-    // Clean up any stale flat layout from older launcher versions.
-    let flat_manifest = widevine_root.join("manifest.json");
-    if flat_manifest.exists() {
-        for stray in ["manifest.json", "LICENSE", "_platform_specific"] {
-            let p = widevine_root.join(stray);
-            if p.is_dir() {
-                let _ = std::fs::remove_dir_all(&p);
-            } else if p.exists() {
-                let _ = std::fs::remove_file(&p);
-            }
-        }
-    }
-    copy_dir_recursive(&src, &versioned)
-        .with_context(|| format!("copy {} → {}", src.display(), versioned.display()))?;
-    // Chromium reads this single-line marker on startup.
-    std::fs::write(
-        widevine_root.join("latest-component-updated-version"),
-        version,
-    )?;
-    eprintln!("[launcher] widevine pre-warmed: {}", versioned.display());
-    Ok(())
-}
-
-fn copy_dir_recursive(src: &Path, dst: &Path) -> Result<()> {
-    std::fs::create_dir_all(dst)?;
-    for entry in std::fs::read_dir(src)? {
-        let entry = entry?;
-        let from = entry.path();
-        let to = dst.join(entry.file_name());
-        let ty = entry.file_type()?;
-        if ty.is_dir() {
-            copy_dir_recursive(&from, &to)?;
-        } else if ty.is_symlink() {
-            // Resolve symlinks so dst tree stays portable across hosts.
-            let target = std::fs::read_link(&from)?;
-            let resolved = if target.is_absolute() {
-                target
-            } else {
-                from.parent().unwrap().join(target)
-            };
-            if resolved.is_dir() {
-                copy_dir_recursive(&resolved, &to)?;
-            } else {
-                std::fs::copy(&resolved, &to)?;
-            }
-        } else {
-            std::fs::copy(&from, &to)?;
-        }
-    }
-    Ok(())
 }
 
 /// Read host TZ from /etc/localtime symlink, fall back to $TZ.

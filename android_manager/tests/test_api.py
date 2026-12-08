@@ -114,7 +114,7 @@ def test_windows_avd_runtime_lifecycle_uses_avd_service(tmp_path, monkeypatch):
     assert client.post(f"/instances/{created['id']}/stop").json()["status"] == "stopped"
     assert client.delete(f"/instances/{created['id']}").json()["ok"] is True
 
-    avd_name = "brproxies_android_phone_avd_5556"
+    avd_name = "veilo_android_phone_avd_5556"
     assert ("create", avd_name) in calls
     assert ("start", avd_name, 5556) in calls
     assert ("screen", 5556) in calls
@@ -123,7 +123,7 @@ def test_windows_avd_runtime_lifecycle_uses_avd_service(tmp_path, monkeypatch):
 
 def test_windows_avd_list_adopts_running_emulator(tmp_path, monkeypatch):
     class Running:
-        name = "brproxies_android_phone_1_5558"
+        name = "veilo_android_phone_1_5558"
         console_port = 5558
         serial = "emulator-5558"
 
@@ -148,7 +148,7 @@ def test_windows_avd_list_adopts_running_emulator(tmp_path, monkeypatch):
     assert resp.status_code == 200
     body = resp.json()
     assert len(body) == 1
-    assert body[0]["container_name"] == "brproxies_android_phone_1_5558"
+    assert body[0]["container_name"] == "veilo_android_phone_1_5558"
     assert body[0]["adb_port"] == 5558
     assert body[0]["status"] == "running"
 
@@ -158,7 +158,7 @@ def test_windows_avd_imports_running_avds_only(tmp_path, monkeypatch):
             pass
         def running_avds(self):
             class Running:
-                name = "brproxies_android_phone_1_5556"
+                name = "veilo_android_phone_1_5556"
                 console_port = 5556
                 serial = "emulator-5556"
             return [Running()]
@@ -175,7 +175,7 @@ def test_windows_avd_imports_running_avds_only(tmp_path, monkeypatch):
 
     assert resp.status_code == 200
     body = resp.json()
-    assert [item["container_name"] for item in body] == ["brproxies_android_phone_1_5556"]
+    assert [item["container_name"] for item in body] == ["veilo_android_phone_1_5556"]
     assert body[0]["status"] == "running"
 
 def test_windows_avd_list_syncs_stored_status_by_adb_port(tmp_path, monkeypatch):

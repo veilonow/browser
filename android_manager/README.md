@@ -1,6 +1,6 @@
-# BrProxies Android Manager
+# Veilo Android Manager
 
-Android Manager is a local FastAPI sidecar used by BrProxies to create, start,
+Android Manager is a local FastAPI sidecar used by Veilo Browser to create, start,
 stop, and inspect Android instances.
 
 Current focus is real Android Studio AVD on Windows. ReDroid remains a later
@@ -25,7 +25,7 @@ Install Android Studio, then use SDK Manager to install:
 - Android SDK Command-line Tools
 - `system-images;android-35;google_apis;x86_64`
 
-The `google_apis` image is preferred for BrProxies because it is lighter and has
+The `google_apis` image is preferred for Veilo Browser because it is lighter and has
 fewer bundled apps than the Play Store image. Use Play Store only when target
 apps need it.
 
@@ -55,7 +55,7 @@ scrcpy --version
 ```
 
 If commands are not found, add these folders to `PATH` or configure them in
-BrProxies Settings:
+Veilo Browser Settings:
 
 ```text
 %LOCALAPPDATA%\Android\Sdk\platform-tools
@@ -65,9 +65,9 @@ BrProxies Settings:
 
 ## App Flow
 
-1. Open BrProxies > **Android**.
+1. Open Veilo Browser > **Android**.
 2. Click **Start manager**. This starts the Python sidecar only.
-3. Click **Create device**. The sidecar creates a BrProxies-managed AVD.
+3. Click **Create device**. The sidecar creates a Veilo Browser-managed AVD.
 4. Click **Start**. The sidecar boots `emulator.exe`, waits for Android boot,
    then opens `scrcpy` when available.
 5. Click **Import devices** only when you already have running devices visible in
@@ -126,14 +126,14 @@ Install the preferred image:
 
 ### Unknown AVD name
 
-The AVD row exists in BrProxies but the AVD definition is missing from Android
+The AVD row exists in Veilo Browser but the AVD definition is missing from Android
 SDK storage. Run:
 
 ```powershell
 avdmanager list avd
 ```
 
-Then delete the stale row in BrProxies or recreate the device.
+Then delete the stale row in Veilo Browser or recreate the device.
 
 ### App says stopped while emulator window is open
 

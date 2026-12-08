@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    brproxies_launcher_lib::run()
+    veilo_browser_lib::run()
 }

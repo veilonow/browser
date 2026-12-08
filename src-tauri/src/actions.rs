@@ -269,7 +269,7 @@ fn default_config() -> ActionsConfig {
         actions: vec![ActionConfig {
             id: "profile-tools".into(),
             label: "Profile tools".into(),
-            description: "Quick local tools for a selected BrProxies profile".into(),
+            description: "Quick local tools for a selected Veilo Browser profile".into(),
             enabled: true,
             commands: vec![open_command],
         }],

@@ -28,21 +28,21 @@ def test_avd_service_builds_create_start_stop_and_screen_commands(tmp_path):
     (image / "package.xml").write_text("", encoding="utf-8")
     service = AvdService(data_dir=str(tmp_path), sdk_root=str(sdk), avd_home=str(avd_home), runner=rec.run, popen=rec.popen, which=lambda name: name)
 
-    service.create("brproxies_phone_5556")
-    service.start("brproxies_phone_5556", 5556)
+    service.create("veilo_phone_5556")
+    service.start("veilo_phone_5556", 5556)
     service.open_screen(5556)
     service.stop(5556)
-    service.delete("brproxies_phone_5556")
+    service.delete("veilo_phone_5556")
 
     assert rec.runs[0][0][:4] == ["avdmanager", "create", "avd", "--force"]
-    assert "brproxies_phone_5556" in rec.runs[0][0]
-    assert rec.popens[0][0] == ["emulator", "-avd", "brproxies_phone_5556", "-port", "5556", "-gpu", "host", "-no-window", "-no-boot-anim", "-no-audio"]
+    assert "veilo_phone_5556" in rec.runs[0][0]
+    assert rec.popens[0][0] == ["emulator", "-avd", "veilo_phone_5556", "-port", "5556", "-gpu", "host", "-no-window", "-no-boot-anim", "-no-audio"]
     assert any(run[0] == ["adb", "-s", "emulator-5556", "wait-for-device"] for run in rec.runs)
     assert any(run[0] == ["adb", "-s", "emulator-5556", "shell", "getprop", "sys.boot_completed"] for run in rec.runs)
     assert any(run[0][:7] == ["adb", "-s", "emulator-5556", "shell", "pm", "disable-user", "--user"] for run in rec.runs)
     assert rec.popens[1][0] == ["scrcpy", "-s", "emulator-5556", "--no-audio", "--max-size", "720", "--video-bit-rate", "4M"]
     assert any(run[0] == ["adb", "-s", "emulator-5556", "emu", "kill"] for run in rec.runs)
-    assert any(run[0] == ["avdmanager", "delete", "avd", "--name", "brproxies_phone_5556"] for run in rec.runs)
+    assert any(run[0] == ["avdmanager", "delete", "avd", "--name", "veilo_phone_5556"] for run in rec.runs)
 
 def test_avd_service_writes_lightweight_config(tmp_path):
     service = AvdService(data_dir=str(tmp_path), avd_home=str(tmp_path / "avd"), which=lambda name: name)
@@ -161,14 +161,14 @@ def test_avd_service_discovers_running_avds(tmp_path):
             if args == ["adb", "devices", "-l"]:
                 result.stdout = "List of devices attached\nemulator-5558 device product:sdk_gphone64_x86_64\n"
             elif args == ["adb", "-s", "emulator-5558", "emu", "avd", "name"]:
-                result.stdout = "brproxies_android_phone_1_5558\nOK\n"
+                result.stdout = "veilo_android_phone_1_5558\nOK\n"
             return result
 
     service = AvdService(data_dir=str(tmp_path), runner=Runner(), which=lambda name: name)
 
     running = service.running_avds()
     assert len(running) == 1
-    assert running[0].name == "brproxies_android_phone_1_5558"
+    assert running[0].name == "veilo_android_phone_1_5558"
     assert running[0].console_port == 5558
 
 def test_avd_service_reports_offline_state_and_blocks_proxy(tmp_path):

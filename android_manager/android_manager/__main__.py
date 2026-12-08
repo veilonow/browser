@@ -9,7 +9,7 @@ from android_manager.config import load_config
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="brproxies-android-manager")
+    parser = argparse.ArgumentParser(prog="veilo-android-manager")
     parser.add_argument("command", nargs="?", default="serve", choices=["serve"])
     parser.add_argument("--config", default=None)
     args = parser.parse_args()

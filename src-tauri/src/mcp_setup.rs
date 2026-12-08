@@ -1,11 +1,11 @@
-// Write the MCP server source embedded in the BrProxies executable into a
+// Write the MCP server source embedded in the Veilo Browser executable into a
 // user-chosen folder. The app does not run or manage this Node process; the
 // user installs dependencies and registers it with an MCP client.
 
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
-/// MCP source files compiled into the BrProxies executable.
+/// MCP source files compiled into the Veilo Browser executable.
 const EMBEDDED_MCP_FILES: &[(&str, &str)] = &[
     ("index.js", include_str!("../../mcp/index.js")),
     ("package.json", include_str!("../../mcp/package.json")),

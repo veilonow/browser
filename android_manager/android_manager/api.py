@@ -80,7 +80,7 @@ def _sync_windows_avds(store: AndroidStore, cfg: AndroidManagerConfig) -> None:
         if item.status != next_status:
             store.set_status(item.id, next_status)
     for running in service.running_avds():
-        if not running.name.startswith("brproxies_android_"):
+        if not running.name.startswith("veilo_android_"):
             continue
         store.adopt_instance(
             name=running.name,
@@ -97,12 +97,12 @@ def _runtime_http_error(err: Exception) -> HTTPException:
     return HTTPException(status_code=400, detail=str(err))
 
 def _friendly_avd_name(avd_name: str) -> str:
-    name = avd_name.removeprefix("brproxies_android_")
+    name = avd_name.removeprefix("veilo_android_")
     return name.replace("_", "-") or avd_name
 
 
 def create_app(config_path: str | None = None) -> FastAPI:
-    app = FastAPI(title="BrProxies Android Manager", version="0.1.0")
+    app = FastAPI(title="Veilo Android Manager", version="0.1.0")
 
     @app.get("/health")
     def health() -> dict[str, object]:
@@ -129,7 +129,7 @@ def create_app(config_path: str | None = None) -> FastAPI:
         safe = _slug(body.name)
         runtime = _runtime(cfg)
         if runtime == "windows_avd":
-            container_name = f"brproxies_android_{safe}_{port}".replace("-", "_")
+            container_name = f"veilo_android_{safe}_{port}".replace("-", "_")
             volume_name = f"{container_name}_data"
             if store.get_by_container_name(container_name) is not None:
                 raise HTTPException(status_code=409, detail="Android instance already exists. Use Import devices to attach existing AVDs.")

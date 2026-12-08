@@ -1,13 +1,6 @@
-// User-managed Fingerprint Library.
-//
-// Each entry is a full FingerprintConfig JSON stored under
-// `$CONFIG/brproxies-launcher/fingerprints/<id>.json`.  The GPU select in
-// the profile editor pulls its options from here — i.e. the user can
-// curate which GPUs/devices show up by importing their own JSON files
-// (or by deleting bundled ones).
-//
-// On first run we seed the directory with the bundled gpu presets so
-// the launcher is usable out of the box.
+// Fingerprint library: built-in device presets plus any JSON the user imports into
+// `$CONFIG/veilo-browser/fingerprints/<id>.json`. The engine derives the detailed
+// fingerprint (GPU, canvas, fonts, UA) from the profile seed and these coarse fields.
 
 use crate::store;
 use anyhow::{Context, Result};
@@ -49,10 +42,37 @@ fn path_for(id: &str) -> Result<PathBuf> {
     Ok(store::fingerprints_dir()?.join(format!("{id}.json")))
 }
 
-/// Seed the library with the bundled GPU presets on the first call
+/// (id, label, platform, brand). Mac ids match the hardware table in lib.rs.
+const BUILTIN: &[(&str, &str, &str, &str)] = &[
+    ("win-chrome", "Windows · Chrome", "Windows", "Chrome"),
+    ("win-edge", "Windows · Edge", "Windows", "Edge"),
+    ("mac-m3-pro-mbp14", "macOS · Chrome", "macOS", "Chrome"),
+    ("linux-chrome", "Linux · Chrome", "Linux", "Chrome"),
+];
+
+fn builtin_entries() -> Vec<LibraryEntry> {
+    BUILTIN
+        .iter()
+        .map(|(id, label, platform, brand)| LibraryEntry {
+            id: id.to_string(),
+            label: label.to_string(),
+            platform: platform.to_string(),
+            chrome: brand.to_string(),
+            gpu: "Generated per profile".into(),
+            tag_color: tag_color_for(platform),
+            builtin: true,
+            payload: serde_json::json!({
+                "name": label,
+                "navigator": { "platform": platform, "hardware_concurrency": 8, "device_memory": 8 },
+                "client_hints": { "brand": brand },
+            }),
+        })
+        .collect()
+}
+
 fn tag_color_for(platform: &str) -> String {
     match platform {
-        "macOS" => "#8b5cf6".into(),
+        "macOS" => "#6b5bff".into(),
         "Windows" => "#5dade2".into(),
         "Linux" => "#4ade80".into(),
         _ => "#a78bfa".into(),
@@ -61,12 +81,12 @@ fn tag_color_for(platform: &str) -> String {
 
 pub fn list_all() -> Result<Vec<LibraryEntry>> {
     // Pure filesystem read.  Everything in
-    //   $CONFIG/brproxies-launcher/fingerprints/*.json
+    //   $CONFIG/veilo-launcher/fingerprints/*.json
     // becomes a library entry, no matter how it got there — UI
     // imports, drag-and-drop, or the user dumping files in by hand.
     // No bundled set, no compile-time tables, no "builtin" concept.
     let dir = store::fingerprints_dir()?;
-    let mut out = Vec::new();
+    let mut out = builtin_entries();
     for entry in fs::read_dir(&dir)? {
         let entry = entry?;
         if entry.path().extension().and_then(|s| s.to_str()) != Some("json") {
@@ -78,7 +98,7 @@ pub fn list_all() -> Result<Vec<LibraryEntry>> {
         } else if let Ok(payload) = serde_json::from_str::<Value>(&body) {
             // Bare FingerprintConfig (no LibraryEntry wrapper) — wrap on
             // the fly so user-imported files that came straight from
-            // older ShardX exports still show up.
+            // older exports still show up.
             let id = entry
                 .path()
                 .file_stem()
@@ -88,6 +108,10 @@ pub fn list_all() -> Result<Vec<LibraryEntry>> {
             out.push(wrap_payload(&id, &payload));
         }
     }
+    // A user file with a built-in id replaces the preset.
+    let mut seen = std::collections::HashSet::new();
+    out.reverse();
+    out.retain(|e| seen.insert(e.id.clone()));
     out.sort_by(|a, b| a.label.cmp(&b.label));
     Ok(out)
 }
@@ -187,6 +211,9 @@ fn ensure_unique_id(base: &str) -> Result<String> {
 }
 
 pub fn delete(id: &str) -> Result<()> {
+    if BUILTIN.iter().any(|(b, ..)| *b == id) && !path_for(id)?.exists() {
+        anyhow::bail!("built-in presets cannot be deleted");
+    }
     let path = path_for(id)?;
     if path.exists() {
         fs::remove_file(path)?;
