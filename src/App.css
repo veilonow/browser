@@ -2662,3 +2662,18 @@ button.status-pill.status-link:active { transform: translateY(1px); }
     flex: 1 1 150px;
   }
 }
+
+/* ---- Veilo account sign-in gate ---- */
+.account-gate {
+  position: fixed; inset: 0; z-index: 1001;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg, #0b0b0e);
+}
+.account-card { width: 380px; padding: 32px; text-align: center; }
+.account-card .shard-logo { width: 48px; height: 48px; margin-bottom: 10px; }
+.account-card h2 { margin: 0 0 6px; font-size: 20px; }
+.account-card form { display: flex; flex-direction: column; gap: 10px; }
+.account-card input { width: 100%; }
+.account-card .btn-primary { width: 100%; justify-content: center; margin-top: 4px; }
+.account-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
+.account-err { color: var(--err, #fb7185); font-size: 13px; margin-top: 12px; }

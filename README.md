@@ -23,6 +23,14 @@ SOCKS5 proxy.
   - An MCP server (`mcp/`).
 - **Android manager**: optional ReDroid / AVD instances (`android_manager/`).
 
+## Account
+
+The app asks you to sign in with a [veilonow.io](https://veilonow.io/browser.php)
+account. On first sign-in the account gets a free trial; after that, a Solo, Pro
+or Team plan sets how many profiles and computers it can use. The site signs a
+license that the app checks before each launch. That license works offline for up
+to 7 days.
+
 ## Browser engine
 
 On first launch, Veilo Browser downloads the pinned

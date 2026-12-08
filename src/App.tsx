@@ -730,6 +730,7 @@ export default function App() {
           </div>
         )}
       </div>
+      <AccountGate>
       <FirstRunGate>
         <div className="app">
           <Sidebar
@@ -750,6 +751,7 @@ export default function App() {
           <ConfirmHost />
         </div>
       </FirstRunGate>
+      </AccountGate>
     </>
   );
 }
@@ -3884,6 +3886,141 @@ function TemplatePicker({
 }
 
 /// First-run gate: fullscreen overlay until runtime is on disk.
+type AccountStatus = {
+  signed_in: boolean;
+  valid: boolean;
+  email: string | null;
+  plan: string | null;
+  profiles: number;
+  until: number;
+  buy_url: string;
+  reason: string | null;
+};
+
+const SIGNUP_URL = "https://veilonow.io/signup.php?plan=br-pro";
+
+/** Blocks the app until this computer holds a valid Veilo Browser license. */
+function AccountGate({ children }: { children: ReactNode }) {
+  const [st, setSt] = useState<AccountStatus | null>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    const check = () => invoke<AccountStatus>("account_status").then(setSt).catch(() => {});
+    check();
+    // The backend refreshes the license in the background; pick up its result.
+    const t = window.setInterval(check, 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+
+  const run = async (cmd: string, args?: Record<string, unknown>) => {
+    setBusy(true);
+    setErr(null);
+    try {
+      setSt(await invoke<AccountStatus>(cmd, args));
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!st) return null;
+  if (st.valid) return <>{children}</>;
+
+  return (
+    <div className="account-gate">
+      <div className="account-card">
+        <ShardLogo />
+        {!st.signed_in ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              run("account_login", { email, password });
+            }}
+          >
+            <h2>Sign in to Veilo Browser</h2>
+            <p className="muted small">
+              Use your veilonow.io account. New accounts get a free trial on first sign-in.
+            </p>
+            <input type="email" placeholder="Email" value={email} autoFocus
+              onChange={(e) => setEmail(e.target.value)} required />
+            <input type="password" placeholder="Password" value={password}
+              onChange={(e) => setPassword(e.target.value)} required />
+            <button className="btn-primary" type="submit" disabled={busy}>
+              {busy ? "Signing in…" : "Sign in"}
+            </button>
+            <p className="muted small">
+              No account?{" "}
+              <a href="#" onClick={(e) => { e.preventDefault(); openUrl(SIGNUP_URL).catch(() => {}); }}>
+                Create one free
+              </a>
+              {" · "}
+              <a href="#" onClick={(e) => { e.preventDefault(); openUrl("https://veilonow.io/forgot.php").catch(() => {}); }}>
+                Forgot password
+              </a>
+            </p>
+          </form>
+        ) : (
+          <div>
+            <h2>{st.until && st.until * 1000 < Date.now() ? "Your subscription has ended" : "Subscription check needed"}</h2>
+            <p className="muted small">{st.reason}</p>
+            {st.email && <p className="small">Signed in as <b>{st.email}</b>{st.plan ? ` · ${st.plan}` : ""}</p>}
+            <button className="btn-primary" onClick={() => openUrl(st.buy_url).catch(() => {})}>
+              Choose a plan
+            </button>
+            <div className="account-row">
+              <button className="btn-ghost btn-sm" disabled={busy} onClick={() => run("account_refresh")}>
+                {busy ? "Checking…" : "I've paid — check again"}
+              </button>
+              <button className="btn-ghost btn-sm" disabled={busy} onClick={() => run("account_logout")}>
+                Sign out
+              </button>
+            </div>
+          </div>
+        )}
+        {err && <div className="account-err">{err}</div>}
+      </div>
+    </div>
+  );
+}
+
+/** Settings card: who is signed in, the plan, and refresh / sign out. */
+function AccountCard() {
+  const [st, setSt] = useState<AccountStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { invoke<AccountStatus>("account_status").then(setSt).catch(() => {}); }, []);
+  const run = async (cmd: string) => {
+    setBusy(true);
+    try {
+      setSt(await invoke<AccountStatus>(cmd));
+      toast.ok(cmd === "account_logout" ? "Signed out" : "Subscription refreshed");
+    } catch (e) {
+      toast.err(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!st) return null;
+  return (
+    <div className="card" style={{ marginBottom: 14 }}>
+      <h3>Veilo account</h3>
+      <p className="small">
+        <b>{st.email ?? "—"}</b>
+        {st.plan && <> · {st.plan} plan · up to {st.profiles} profiles</>}
+        {st.until > 0 && <> · until {new Date(st.until * 1000).toLocaleDateString()}</>}
+      </p>
+      <div className="account-row">
+        <button className="btn-ghost btn-sm" onClick={() => openUrl(st.buy_url).catch(() => {})}>Renew or upgrade</button>
+        <button className="btn-ghost btn-sm" disabled={busy} onClick={() => run("account_refresh")}>Refresh</button>
+        <button className="btn-ghost btn-sm" disabled={busy} onClick={() => run("account_logout")}>Sign out</button>
+      </div>
+    </div>
+  );
+}
+
 type RtStatus = {
   supported: boolean;
   installed: boolean;
@@ -4140,6 +4277,8 @@ function SettingsView() {
           </select>
         </label>
       </div>
+
+      <AccountCard />
 
       <div className="card" style={{ marginBottom: 14 }}>
         <h3>Automation API</h3>

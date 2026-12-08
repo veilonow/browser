@@ -51,6 +51,7 @@ getrandom = "0.2"
 aes-gcm = "0.10"
 # Unpacks the browser engine archive downloaded on first launch (src/runtime.rs).
 zip = { version = "2", default-features = false, features = ["deflate"] }
+p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

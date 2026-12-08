@@ -23,6 +23,10 @@ cd android_manager && pytest     # Android manager sidecar
     cannot carry credentials, so proxies that need a username and password go
     through it. The relay lives as long as the browser process (`process.rs`
     `Tracker::track`).
+  - `license.rs` signs in to veilonow.io (`browser-api.php`) and checks the signed
+    license (ECDSA P-256) before every launch. `LICENSE_KEY_SPKI` must match the
+    site's `browser-api.php?action=pubkey`. Set `VEILO_ACCOUNT_API` to test against
+    a local copy of the shop.
   - `launch.rs` builds the command line.
   - `fingerprints.rs` holds the built-in device presets and user imports.
   - `api.rs` is the local HTTP API, `127.0.0.1:40325`, JWT.

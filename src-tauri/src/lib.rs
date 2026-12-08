@@ -8,6 +8,7 @@ mod cookies;
 mod dpapi;
 mod fingerprints;
 mod launch;
+mod license;
 mod mcp_setup;
 mod process;
 mod profile;
@@ -894,6 +895,26 @@ fn api_regenerate_token() -> Result<Value, String> {
     }))
 }
 
+#[tauri::command]
+fn account_status() -> license::AccountStatus {
+    license::status()
+}
+
+#[tauri::command]
+async fn account_login(email: String, password: String) -> Result<license::AccountStatus, String> {
+    license::login(email.trim(), &password).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn account_refresh() -> Result<license::AccountStatus, String> {
+    license::refresh().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn account_logout() -> Result<license::AccountStatus, String> {
+    license::logout().await.map_err(|e| format!("{e:#}"))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // Write any Rust panic to a file so a crash we can't watch live still
@@ -975,6 +996,10 @@ pub fn run() {
             runtime::runtime_status,
             runtime::runtime_install,
             runtime::launcher_update_check,
+            account_status,
+            account_login,
+            account_refresh,
+            account_logout,
         ])
         .setup(|app| {
             let _ = APP_HANDLE.set(app.handle().clone());
@@ -987,6 +1012,15 @@ pub fn run() {
                     let _ = w.set_decorations(false);
                 }
             }
+
+            tauri::async_runtime::spawn(async {
+                loop {
+                    if let Err(e) = license::refresh().await {
+                        eprintln!("[account] refresh failed: {e:#}");
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(license::REFRESH_EVERY_SECS)).await;
+                }
+            });
 
             // Clean up temporary profiles from crashed runs.
             match profile::purge_temporary() {

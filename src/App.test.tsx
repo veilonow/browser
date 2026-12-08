@@ -15,6 +15,42 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn(), save: mocks.saveDialog }));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openPath: vi.fn(), openUrl: vi.fn() }));
 
+const VALID_ACCOUNT = {
+  signed_in: true, valid: true, email: "a@b.io", plan: "Pro", profiles: 50,
+  until: 4_000_000_000, buy_url: "https://veilonow.io/browser.php#pricing", reason: null,
+};
+
+describe("AccountGate", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.listen.mockResolvedValue(vi.fn());
+  });
+  afterEach(cleanup);
+
+  it("keeps the app hidden until sign-in succeeds, sending the typed credentials", async () => {
+    mocks.invoke.mockImplementation(async (command: string) => {
+      if (command === "account_status") {
+        return { ...VALID_ACCOUNT, signed_in: false, valid: false, email: null, reason: "Sign in" };
+      }
+      if (command === "account_login") return VALID_ACCOUNT;
+      if (command === "runtime_status") return { supported: true, installed: true, update_available: false };
+      if (["profile_list", "fingerprint_list", "process_list", "proxy_list"].includes(command)) return [];
+      return null;
+    });
+    render(<App />);
+
+    expect(await screen.findByText("Sign in to Veilo Browser")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Proxies" })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText("Email"), { target: { value: "a@b.io" } });
+    fireEvent.change(screen.getByPlaceholderText("Password"), { target: { value: "hunter22" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("button", { name: "Proxies" })).toBeInTheDocument();
+    expect(mocks.invoke).toHaveBeenCalledWith("account_login", { email: "a@b.io", password: "hunter22" });
+  });
+});
+
 describe("ProxiesView", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -29,8 +65,9 @@ describe("ProxiesView", () => {
     mocks.listen.mockResolvedValue(vi.fn());
     mocks.invoke.mockImplementation(async (command: string) => {
       if (command === "runtime_status") {
-        return { spec: null, installed: true, fingerprints_installed: true };
+        return { supported: true, installed: true, update_available: false };
       }
+      if (command === "account_status") return VALID_ACCOUNT;
       if (command === "proxy_list") {
         return [{
           id: "proxy-1",
