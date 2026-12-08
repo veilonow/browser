@@ -1,4 +1,5 @@
-# Builds the Windows installer on every push to main; v* tags also publish a Release.
+# Builds the Windows installer on every push to main. Running it by hand
+# (Actions > Build > Run workflow) publishes it as release v<app version>.
 name: Build
 
 on:
@@ -46,10 +47,19 @@ jobs:
           path: src-tauri/target/release/bundle/msi/*.msi
           if-no-files-found: error
 
+      - name: Read app version
+        id: version
+        shell: bash
+        run: echo "v=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
+
+      # The action uploads into a draft before publishing, which immutable releases
+      # require; a release published by hand first can never get its installer.
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          name: Veilo Browser ${{ github.ref_name }}
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', steps.version.outputs.v) }}
+          target_commitish: ${{ github.sha }}
+          name: Veilo Browser ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', steps.version.outputs.v) }}
           files: src-tauri/target/release/bundle/msi/*.msi
           generate_release_notes: true
