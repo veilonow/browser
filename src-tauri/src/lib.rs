@@ -939,7 +939,17 @@ fn account_status() -> license::AccountStatus {
 
 #[tauri::command]
 async fn account_login(email: String, password: String) -> Result<license::AccountStatus, String> {
-    license::login(email.trim(), &password).await.map_err(|e| format!("{e:#}"))
+    let status = license::login(email.trim(), &password).await.map_err(|e| format!("{e:#}"))?;
+    sync_veilo_quietly().await;
+    Ok(status)
+}
+
+/// Keeps the account's Veilo connections in the proxy list without a click; a
+/// failure only means the list stays as it was.
+async fn sync_veilo_quietly() {
+    if let Err(e) = license::sync_veilo_proxies().await {
+        eprintln!("[account] veilo proxy sync skipped: {e:#}");
+    }
 }
 
 #[tauri::command]
@@ -1067,6 +1077,8 @@ pub fn run() {
                 loop {
                     if let Err(e) = license::refresh().await {
                         eprintln!("[account] refresh failed: {e:#}");
+                    } else {
+                        sync_veilo_quietly().await;
                     }
                     tokio::time::sleep(std::time::Duration::from_secs(license::REFRESH_EVERY_SECS)).await;
                 }

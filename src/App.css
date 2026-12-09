@@ -2677,3 +2677,5 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .account-card .btn-primary { width: 100%; justify-content: center; margin-top: 4px; }
 .account-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
 .account-err { color: var(--err, #fb7185); font-size: 13px; margin-top: 12px; }
+.btn-link { background: none; border: 0; padding: 4px 0 0; color: var(--accent, #8b7bff); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
+.btn-link:hover { text-decoration: underline; }

@@ -1773,6 +1773,7 @@ function BrowsersView() {
               setDraft={setDraft}
               proxies={proxies}
               fingerprints={fingerprints}
+              onProxiesChanged={reload}
               onSave={saveDraft}
               onCancel={() => { setExpanded(null); setDraft(null); }}
             />
@@ -1902,7 +1903,7 @@ function BrowsersView() {
                   setDraft={setDraft}
                   proxies={proxies}
                   fingerprints={fingerprints}
-
+                  onProxiesChanged={reload}
                   onSave={saveDraft}
                   onCancel={() => { setExpanded(null); setDraft(null); }}
                 />
@@ -2024,12 +2025,13 @@ const OS_OPTIONS: { id: OsPlatform; label: string }[] = [
 ];
 
 function InlineEditor({
-  draft, setDraft, proxies, fingerprints, onSave, onCancel,
+  draft, setDraft, proxies, fingerprints, onProxiesChanged, onSave, onCancel,
 }: {
   draft: ProfileForm;
   setDraft: (f: ProfileForm) => void;
   proxies: ProxyEntry[];
   fingerprints: FingerprintEntry[];
+  onProxiesChanged: () => void;
   onSave: () => void;
   onCancel: () => void;
 }) {
@@ -2147,6 +2149,16 @@ function InlineEditor({
                 })),
               ]}
             />
+            {!proxies.some((px) => (px.name || "").startsWith("Veilo")) && (
+              <button type="button" className="btn-link" onClick={async () => {
+                try {
+                  const r = await invoke<VeiloSync>("account_veilo_proxies");
+                  onProxiesChanged();
+                  if (r.total === 0) toast.info("This account has no Veilo proxy plan yet — buy one on veilonow.io");
+                  else toast.ok(`Added ${r.added + r.updated} Veilo location${r.added + r.updated === 1 ? "" : "s"}`);
+                } catch (e) { toast.err(String(e)); }
+              }}>+ Get my Veilo proxies</button>
+            )}
           </label>
         </div>
 
