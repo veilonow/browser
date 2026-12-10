@@ -69,9 +69,18 @@ pub async fn launch_profile(
     }
     cmd.arg("--no-first-run");
     cmd.arg("--no-default-browser-check");
+    // Phones need the profile extension on every OS: it carries the device's screen,
+    // touch and platform as well as its GPU.
+    let phone = crate::mobile::device_of(&raw);
+    if let Some(d) = phone {
+        cmd.args(d.launch_args());
+        let ext = crate::gpu_override::write_extension_with(&udd, d.gpu_vendor, d.gpu_renderer, &d.page_script())?;
+        cmd.arg(format!("--load-extension={}", ext.display()));
+        cmd.arg("--disable-features=WebGPU");
+    }
     // The engine spoofs GPU strings only on Linux; elsewhere a profile extension does it,
     // and WebGPU (which would report the real adapter) is switched off.
-    if !cfg!(target_os = "linux") && crate::engine::gpu_spoofing_on(&raw) {
+    if phone.is_none() && !cfg!(target_os = "linux") && crate::engine::gpu_spoofing_on(&raw) {
         // A preset's own card (Mac models, premium devices) wins over the seed's pick.
         let pinned = raw.get("gpu").and_then(|g| Some((g["vendor"].as_str()?, g["renderer"].as_str()?)));
         let (vendor, renderer) = pinned.unwrap_or_else(|| crate::gpu_override::gpu_for(

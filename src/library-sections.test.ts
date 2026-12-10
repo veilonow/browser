@@ -20,6 +20,11 @@ describe("fingerprint library sections", () => {
     ]);
   });
 
+  it("lists phone presets after the desktop ones", () => {
+    const s = librarySections([e("mobile-pixel-8", "Android", true), e("mobile-iphone-15", "iOS", true), e("linux-chrome", "Linux", true)]);
+    expect(s.map((x) => x.key)).toEqual(["premium", "Linux", "iOS", "Android"]);
+  });
+
   it("keeps an empty premium section so the library can offer to buy one", () => {
     const s = librarySections([e("win-11-chrome", "Windows", true)]);
     expect(s.map((x) => [x.key, x.items.length])).toEqual([["premium", 0], ["Windows", 1]]);

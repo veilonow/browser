@@ -118,6 +118,18 @@ fn builtin_entries() -> Vec<LibraryEntry> {
         push(format!("linux-{}", brand.to_lowercase()), format!("Linux · {brand}"), "Linux", brand,
             "Picked per profile".into(), serde_json::json!({}));
     }
+    for d in crate::mobile::DEVICES {
+        out.push(LibraryEntry {
+            id: format!("mobile-{}", d.id),
+            label: format!("{} · {}", d.label, if d.os == "iOS" { "Safari" } else { "Chrome" }),
+            platform: d.os.to_string(),
+            chrome: if d.os == "iOS" { "Safari".into() } else { "Chrome".into() },
+            gpu: d.gpu_renderer.to_string(),
+            tag_color: tag_color_for(d.os),
+            builtin: true,
+            payload: d.preset_payload(),
+        });
+    }
     out
 }
 
@@ -131,6 +143,8 @@ fn tag_color_for(platform: &str) -> String {
         "macOS" => "#6b5bff".into(),
         "Windows" => "#5dade2".into(),
         "Linux" => "#4ade80".into(),
+        "iOS" => "#f472b6".into(),
+        "Android" => "#34d399".into(),
         _ => "#a78bfa".into(),
     }
 }

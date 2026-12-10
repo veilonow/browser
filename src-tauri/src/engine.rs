@@ -66,6 +66,8 @@ fn engine_platform(platform: &str) -> Option<&'static str> {
         "Windows" | "Win32" | "Win64" => Some("windows"),
         "macOS" | "MacIntel" => Some("macos"),
         "Linux" | "Linux x86_64" => Some("linux"),
+        // Android Chrome is Linux underneath; mobile.rs supplies the phone's UA and screen.
+        "Android" => Some("linux"),
         _ => None,
     }
 }

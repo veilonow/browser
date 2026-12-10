@@ -6,7 +6,7 @@ export type LibrarySection<T extends Entry> = {
   items: T[];
 };
 
-const PLATFORM_ORDER = ["macOS", "Windows", "Linux"];
+const PLATFORM_ORDER = ["macOS", "Windows", "Linux", "iOS", "Android"];
 
 /** Bought premium devices first (always present, even empty), then the user's imports, then presets by platform. */
 export function librarySections<T extends Entry>(items: readonly T[]): LibrarySection<T>[] {

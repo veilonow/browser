@@ -8,6 +8,7 @@ mod cookies;
 mod dpapi;
 mod fingerprints;
 mod gpu_override;
+mod mobile;
 mod launch;
 mod license;
 mod mcp_setup;

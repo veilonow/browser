@@ -91,10 +91,15 @@ const MANIFEST: &str = r#"{
 
 /// Writes (or refreshes) the profile's extension folder and returns it for --load-extension.
 pub fn write_extension(user_data_dir: &Path, vendor: &str, renderer: &str) -> Result<PathBuf> {
+    write_extension_with(user_data_dir, vendor, renderer, "")
+}
+
+/// Same, with more page script after the GPU patch (phone profiles add theirs).
+pub fn write_extension_with(user_data_dir: &Path, vendor: &str, renderer: &str, extra: &str) -> Result<PathBuf> {
     let dir = user_data_dir.join("veilo-profile-ext");
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join("manifest.json"), MANIFEST)?;
-    std::fs::write(dir.join("gpu.js"), page_script(vendor, renderer))?;
+    std::fs::write(dir.join("gpu.js"), page_script(vendor, renderer) + extra)?;
     Ok(dir)
 }
 

@@ -2028,11 +2028,13 @@ function QuickEditDialog({
 
 // ---- inline editor ----
 
-type OsPlatform = "macOS" | "Windows" | "Linux";
+type OsPlatform = "macOS" | "Windows" | "Linux" | "iOS" | "Android";
 const OS_OPTIONS: { id: OsPlatform; label: string }[] = [
   { id: "macOS",   label: "macOS"   },
   { id: "Windows", label: "Windows" },
   { id: "Linux",   label: "Linux"   },
+  { id: "iOS",     label: "iPhone"  },
+  { id: "Android", label: "Android" },
 ];
 
 function InlineEditor({
