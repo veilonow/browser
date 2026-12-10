@@ -2667,14 +2667,29 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .account-gate {
   position: fixed; inset: 0; z-index: 1001;
   display: flex; align-items: center; justify-content: center;
-  background: var(--bg, #0b0b0e);
+  background:
+    radial-gradient(900px 520px at 50% 0%, var(--accent-dim), transparent 70%),
+    var(--bg-0);
 }
-.account-card { width: 380px; padding: 32px; text-align: center; }
-.account-card .shard-logo { width: 48px; height: 48px; margin-bottom: 10px; }
-.account-card h2 { margin: 0 0 6px; font-size: 20px; }
+.account-card {
+  width: 400px; padding: 34px 32px 26px; text-align: center;
+  background: var(--bg-1); border: 1px solid var(--bd-2); border-radius: var(--radius-lg);
+  box-shadow: 0 24px 60px #0000002e, 0 0 0 1px var(--accent-dim);
+}
+.account-card .shard-logo { width: 52px; height: 52px; margin: 0 auto 14px; display: block; }
+.account-card h2 { margin: 0 0 6px; font-size: 21px; font-weight: 650; color: var(--tx-1); }
+.account-card p { color: var(--tx-2); }
+.account-card .small { line-height: 1.5; }
 .account-card form { display: flex; flex-direction: column; gap: 10px; }
-.account-card input { width: 100%; }
-.account-card .btn-primary { width: 100%; justify-content: center; margin-top: 4px; }
+.account-card input {
+  width: 100%; background: var(--bg-2); color: var(--tx-1);
+  border: 1px solid var(--bd-2); border-radius: var(--radius-sm); padding: 11px 12px; font-size: 14px;
+}
+.account-card input::placeholder { color: var(--tx-4); }
+.account-card input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+.account-card .btn-primary { width: 100%; justify-content: center; margin-top: 6px; padding: 11px; font-size: 14px; }
+.account-card a { color: var(--accent-hi); text-decoration: none; font-weight: 500; }
+.account-card a:hover { text-decoration: underline; }
 .account-row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; margin-top: 12px; }
 .account-err { color: var(--err, #fb7185); font-size: 13px; margin-top: 12px; }
 .btn-link { background: none; border: 0; padding: 4px 0 0; color: var(--accent, #8b7bff); font: inherit; font-size: 12px; cursor: pointer; text-align: left; }
