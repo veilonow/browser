@@ -41,11 +41,12 @@ def phone(tmp_path):
     proxy.write_text("10.0.2.2:41234\n")
     log = tmp_path / "log"
     log.write_text("")
-    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ['PATH']}", LOG=str(log), PROXY=str(proxy),
-               VEILO_STORE=str(store), VEILO_APEX=str(apex), VEILO_TMPD=str(tmpd))
+    # Forward slashes: the Windows CI shell can't glob backslash paths, and phones use them anyway.
+    env = dict(os.environ, PATH=f"{bin_dir.as_posix()}{os.pathsep}{os.environ['PATH']}", LOG=log.as_posix(), PROXY=proxy.as_posix(),
+               VEILO_STORE=store.as_posix(), VEILO_APEX=apex.as_posix(), VEILO_TMPD=tmpd.as_posix())
 
     def run(*args):
-        return subprocess.run(["sh", str(script), *args], env=env, capture_output=True, text=True)
+        return subprocess.run(["sh", script.as_posix(), *args], env=env, capture_output=True, text=True)
 
     return run, store, log, proxy
 
@@ -64,7 +65,7 @@ def test_start_trusts_the_ca_redirects_traffic_and_stop_restores_the_phones_prox
         "iptables -t nat -A VEILO_INSPECT -p tcp --dport 443 -j DNAT --to-destination 10.0.2.2:40001")
     assert "iptables -A VEILO_INSPECT_Q -p udp --dport 443 -j REJECT" in lines, "QUIC falls back to TCP"
     # Android 14+: the store is bind-mounted into zygote and its running apps.
-    assert sum("nsenter --mount=/proc/" in l and l.endswith(f"--bind {store} " + str(store).replace("store", "apex")) for l in lines) == 3
+    assert sum("nsenter --mount=/proc/" in l and l.endswith(f"--bind {store.as_posix()} {store.parent.joinpath('apex').as_posix()}") for l in lines) == 3
     assert proxy.read_text().strip() == ":0", "proxy-aware apps must not bypass the redirect"
 
     # Starting again (after Detach and a new attach) must not lose the original proxy.
