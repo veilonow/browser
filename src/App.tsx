@@ -5,6 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
+import { librarySections } from "./library-sections";
 import { deleteGroupFromRegistry, renameGroupInRegistry } from "./browser-groups";
 import "./App.css";
 
@@ -262,7 +263,7 @@ type ApiInfo = {
   base_url: string;
   token: string;
 };
-type Section = "browsers" | "android" | "proxies" | "fingerprints" | "androidTemplates" | "settings";
+type Section = "browsers" | "android" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings";
 type AndroidManagerStatus = { running: boolean; pid: number | null; base_url: string; config_path: string };
 type AndroidHostCheck = { name: string; ok: boolean; detail: string };
 type AndroidValidation = { ok: boolean; runtime?: string; checks: AndroidHostCheck[] };
@@ -756,6 +757,7 @@ export default function App() {
             {section === "proxies" && <ProxiesView />}
             {section === "fingerprints" && <FingerprintsView />}
             {section === "androidTemplates" && <AndroidTemplatesView onOpenAndroid={() => setSection("android")} />}
+            {section === "account" && <AccountView onOpenFingerprints={() => setSection("fingerprints")} />}
             {section === "settings" && <SettingsView />}
           </main>
           <ToastHost />
@@ -793,7 +795,10 @@ function Sidebar({
     },
     {
       label: "System",
-      items: [{ id: "settings", label: "Settings", svg: <IconCog /> }],
+      items: [
+        { id: "account", label: "My account", svg: <IconUser /> },
+        { id: "settings", label: "App settings", svg: <IconCog /> },
+      ],
     },
   ];
 
@@ -921,6 +926,12 @@ const IconPhone = () => (
 const IconHex = () => (
   <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
     <path d="M7 1L12 4V10L7 13L2 10V4Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round"/>
+  </svg>
+);
+const IconUser = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+    <circle cx="7" cy="4.6" r="2.4" stroke="currentColor" strokeWidth="1.4"/>
+    <path d="M2.2 12.6c.6-2.4 2.5-3.8 4.8-3.8s4.2 1.4 4.8 3.8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"/>
   </svg>
 );
 const IconCog = () => (
@@ -3730,7 +3741,7 @@ function FingerprintsView() {
       {items.length === 0 ? (
         <div className="empty">Library is empty — click "Import from file" or "Paste JSON".</div>
       ) : (
-        <LibraryGroups items={items} onUse={use} onRemove={remove} />
+        <LibraryGroups items={items} onUse={use} onRemove={remove} onBuy={openShop} />
       )}
       {shopOv && (
         <PremiumShop overview={shopOv} onClose={() => setShopOv(null)} onBought={reload} />
@@ -3744,56 +3755,57 @@ function FingerprintsView() {
 
 /// Library entries grouped by OS (macOS → Windows → Linux → other).
 function LibraryGroups({
-  items, onUse, onRemove,
+  items, onUse, onRemove, onBuy,
 }: {
   items: FingerprintEntry[];
   onUse: (id: string) => void;
   onRemove: (id: string) => void;
+  onBuy: () => void;
 }) {
-  const groups = useMemo(() => {
-    const order = ["macOS", "Windows", "Linux"];
-    const buckets = new Map<string, FingerprintEntry[]>();
-    for (const it of items) {
-      const k = it.platform || "Other";
-      if (!buckets.has(k)) buckets.set(k, []);
-      buckets.get(k)!.push(it);
-    }
-    return [
-      ...order.filter((k) => buckets.has(k)).map((k) => [k, buckets.get(k)!] as const),
-      ...[...buckets.keys()].filter((k) => !order.includes(k)).map((k) => [k, buckets.get(k)!] as const),
-    ];
-  }, [items]);
+  const sections = useMemo(() => librarySections(items), [items]);
+  const title = (k: string, kind: string) =>
+    kind === "premium" ? "My premium fingerprints" : kind === "imported" ? "My imported fingerprints" : `${k} presets`;
 
   return (
     <div className="lib-groups">
-      {groups.map(([platform, list]) => (
-        <div key={platform} className="lib-group">
+      {sections.map(({ key, kind, items: list }) => (
+        <div key={key} className={`lib-group ${kind === "premium" ? "lib-group-premium" : ""}`}>
           <div className="lib-group-head">
-            <span className={`lib-group-dot lib-dot-${platform.toLowerCase()}`} />
-            <h3>{platform}</h3>
+            <span className={`lib-group-dot ${kind === "premium" ? "lib-dot-premium" : `lib-dot-${key.toLowerCase()}`}`} />
+            <h3>{title(key, kind)}</h3>
             <span className="lib-group-count">{list.length}</span>
+            {kind === "premium" && <button className="btn-sm btn-ghost" style={{ marginLeft: "auto" }} onClick={onBuy}>+ Buy more</button>}
           </div>
-          <div className="lib-grid">
-            {list.map((t) => (
-              <div
-                key={t.id}
-                className="lib-card"
-                style={{ ['--accent' as any]: t.tag_color }}
-              >
-                <div className="lib-card-head">
-                  <span className="lib-label">{t.label}</span>
-                  {t.chrome && <span className="lib-chrome">Chrome {t.chrome}</span>}
+          {kind === "premium" && (
+            <p className="muted small lib-group-note">
+              {list.length
+                ? "Real computers you bought. They are yours on every computer you sign in to."
+                : "You have none yet. Each one copies a real computer, with its own graphics card, CPU and Windows version, paid from your wallet."}
+            </p>
+          )}
+          {list.length > 0 && (
+            <div className="lib-grid">
+              {list.map((t) => (
+                <div key={t.id} className={`lib-card ${kind === "premium" ? "lib-card-premium" : ""}`} style={{ ['--accent' as any]: t.tag_color }}>
+                  <div className="lib-card-head">
+                    <span className="lib-label">{t.label}</span>
+                    {kind === "premium"
+                      ? <span className="lib-chrome lib-premium-badge">★ Premium</span>
+                      : t.chrome && <span className="lib-chrome">{/^\d/.test(t.chrome) ? `Chrome ${t.chrome}` : t.chrome}</span>}
+                  </div>
+                  <div className="lib-gpu mono" title={t.gpu}>{t.gpu || "—"}</div>
+                  <div className="lib-card-foot">
+                    <button className="btn-sm btn-ghost" onClick={() => onUse(t.id)}>Use →</button>
+                    {t.builtin
+                      ? <span className="lib-tag">built-in</span>
+                      : kind === "premium"
+                        ? <span className="lib-tag">owned</span>
+                        : <button className="btn-sm btn-ghost danger" onClick={() => onRemove(t.id)} title="Remove">✕</button>}
+                  </div>
                 </div>
-                <div className="lib-gpu mono" title={t.gpu}>{t.gpu || "—"}</div>
-                <div className="lib-card-foot">
-                  <button className="btn-sm btn-ghost" onClick={() => onUse(t.id)}>Use →</button>
-                  {t.builtin
-                    ? <span className="lib-tag">built-in</span>
-                    : <button className="btn-sm btn-ghost danger" onClick={() => onRemove(t.id)} title="Remove">✕</button>}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </div>
       ))}
     </div>
@@ -4102,7 +4114,7 @@ function UsageBar({ share, left, right, warn }: { share: number; left: string; r
 }
 
 /** Settings card: browser plan, wallet, proxy data and premium fingerprints of the signed-in account. */
-function AccountCard() {
+function AccountCard({ onOpenFingerprints }: { onOpenFingerprints?: () => void }) {
   const [st, setSt] = useState<AccountStatus | null>(null);
   const [ov, setOv] = useState<Overview | null>(null);
   const [ovErr, setOvErr] = useState<string | null>(null);
@@ -4204,7 +4216,10 @@ function AccountCard() {
             {ov ? `${ov.premium.catalog.filter((c) => !c.owned).length} more real devices to buy` : ""}
             {ov && ov.premium.catalog.length ? `, ${usd(Math.min(...ov.premium.catalog.map((c) => c.price_cents)))} each from your wallet.` : "."}
           </div>
-          <button className="btn-primary btn-sm" disabled={!ov} onClick={() => setShop(true)}>Buy with wallet</button>
+          <div className="account-row" style={{ margin: "auto 0 0", justifyContent: "flex-start" }}>
+            <button className="btn-primary btn-sm" disabled={!ov} onClick={() => setShop(true)}>Buy with wallet</button>
+            {onOpenFingerprints && ov && ov.premium.owned > 0 && <button className="btn-ghost btn-sm" onClick={onOpenFingerprints}>See mine</button>}
+          </div>
         </div>
       </div>
 
@@ -4215,6 +4230,17 @@ function AccountCard() {
       </div>
       {shop && ov && <PremiumShop overview={ov} onClose={() => setShop(false)} onBought={loadOverview} />}
     </div>
+  );
+}
+
+/** Sidebar "My account": plan, wallet, proxy data and premium fingerprints. */
+function AccountView({ onOpenFingerprints }: { onOpenFingerprints: () => void }) {
+  return (
+    <section className="page settings-page">
+      <Topbar crumbs={["System", "My account"]} search="" onSearch={() => {}} />
+      <div className="page-title"><h1>My account</h1></div>
+      <AccountCard onOpenFingerprints={onOpenFingerprints} />
+    </section>
   );
 }
 
@@ -4552,10 +4578,8 @@ function SettingsView() {
   };
   return (
     <section className="page settings-page">
-      <Topbar crumbs={["System", "Settings"]} search="" onSearch={() => {}} />
-      <div className="page-title"><h1>Settings</h1></div>
-
-      <AccountCard />
+      <Topbar crumbs={["System", "App settings"]} search="" onSearch={() => {}} />
+      <div className="page-title"><h1>App settings</h1></div>
 
       <div className="card" style={{ marginBottom: 14 }}>
         <h3>Proxy geo checker</h3>
