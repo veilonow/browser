@@ -164,6 +164,90 @@ async fn download_verified(window: &Window, archive: &EngineArchive, dest: &Path
     Ok(())
 }
 
+/// Path to an engine build's browser, downloading and unpacking it the first time a
+/// profile needs it. The default engine is the one Settings installs.
+pub async fn ensure_engine(major: Option<&str>) -> Result<PathBuf> {
+    let builds = engine::builds();
+    let Some(build) = major.and_then(|m| builds.iter().find(|b| b.major == m)) else {
+        return crate::launch::resolve_binary();
+    };
+    if build.version == ENGINE_VERSION {
+        return crate::launch::resolve_binary();
+    }
+    let root = runtime_dir()?.join("engines").join(build.version);
+    let exe = root.join(build.archive.top_dir).join(build.archive.exe);
+    if exe.exists() {
+        return Ok(exe);
+    }
+    let label = format!("Browser engine {} (first use)", build.major);
+    let tmp = runtime_dir()?.join(format!("{}.part", build.archive.file));
+    fs::create_dir_all(runtime_dir()?)?;
+    let url = engine::download_url_for(build.version, &build.archive);
+    let mut resp = reqwest::Client::builder().user_agent("veilo-browser").build()?.get(&url).send().await?
+        .error_for_status().with_context(|| format!("download {url}"))?;
+    let total = resp.content_length().unwrap_or(0);
+    let mut out = tokio::fs::File::create(&tmp).await?;
+    let mut hasher = Sha256::new();
+    let (mut received, mut last_pct) = (0u64, u64::MAX);
+    while let Some(chunk) = resp.chunk().await? {
+        hasher.update(&chunk);
+        out.write_all(&chunk).await?;
+        received += chunk.len() as u64;
+        let pct = if total > 0 { received * 100 / total } else { 0 };
+        if pct != last_pct {
+            last_pct = pct;
+            emit_engine_progress(&label, "download", received, total);
+        }
+    }
+    out.flush().await?;
+    drop(out);
+    let digest = hex(&hasher.finalize());
+    if digest != build.archive.sha256 {
+        let _ = fs::remove_file(&tmp);
+        anyhow::bail!("engine {} download failed verification (sha256 {digest})", build.version);
+    }
+    emit_engine_progress(&label, "extract", 1, 1);
+    let staging = root.with_extension("staging");
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging)?;
+    let (zip, dest, file) = (tmp.clone(), staging.clone(), build.archive.file);
+    tokio::task::spawn_blocking(move || extract(&zip, &dest, file)).await??;
+    let _ = fs::remove_file(&tmp);
+    anyhow::ensure!(staging.join(build.archive.top_dir).join(build.archive.exe).exists(),
+        "engine archive did not contain {}/{}", build.archive.top_dir, build.archive.exe);
+    let _ = fs::remove_dir_all(&root);
+    fs::rename(&staging, &root).context("move engine into place")?;
+    #[cfg(unix)]
+    fix_unix_exec_bits(&root);
+    emit_engine_progress(&label, "done", 1, 1);
+    Ok(exe)
+}
+
+fn emit_engine_progress(label: &str, phase: &str, received: u64, total: u64) {
+    if let Some(app) = crate::app_handle() {
+        let percent = if total > 0 { received * 100 / total } else { 0 };
+        let _ = app.emit("engine:progress", serde_json::json!({
+            "label": label, "phase": phase, "received": received, "total": total, "percent": percent,
+        }));
+    }
+}
+
+/// Engines a profile can choose, with whether each is already on this PC.
+#[tauri::command]
+pub fn engine_builds() -> Vec<serde_json::Value> {
+    engine::builds()
+        .iter()
+        .map(|b| {
+            let installed = if b.version == ENGINE_VERSION {
+                binary_path().map(|p| p.exists()).unwrap_or(false)
+            } else {
+                runtime_dir().map(|r| r.join("engines").join(b.version).join(b.archive.top_dir).join(b.archive.exe).exists()).unwrap_or(false)
+            };
+            serde_json::json!({ "major": b.major, "version": b.version, "default": b.version == ENGINE_VERSION, "installed": installed })
+        })
+        .collect()
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }

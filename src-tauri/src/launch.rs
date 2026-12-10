@@ -34,8 +34,9 @@ pub async fn launch_profile(
     headless: bool,
 ) -> Result<LaunchOutcome> {
     crate::license::ensure_can_launch()?;
-    let bin = resolve_binary()?;
     let stored = profile::load_raw(profile_id)?;
+    // A profile can run on an older real engine so its browser version is genuine.
+    let bin = crate::runtime::ensure_engine(crate::engine::wanted_major(&stored.config).as_deref()).await?;
     let udd = profile::user_data_dir(profile_id)?;
 
     // Stored proxy by id, else ephemeral inline (quick profiles, not in store).

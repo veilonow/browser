@@ -411,6 +411,10 @@ type ProfileForm = {
   proxy_id: string | null;
 
   gpu_preset_id: string;
+  /** Browser the profile presents itself as; "" keeps the device preset's. */
+  browser_brand: string;
+  /** Real engine version (major) the profile runs on; "" = newest. */
+  engine_major: string;
   user_agent: string;
   hardware_concurrency: number;
   device_memory: number;
@@ -541,6 +545,8 @@ const defaultForm = (): ProfileForm => ({
 
   // Empty until snapped to gpusForOs[0] by useEffect.
   gpu_preset_id: "",
+  browser_brand: "",
+  engine_major: "",
   user_agent:
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
   hardware_concurrency: 8,
@@ -581,6 +587,8 @@ function fromStored(stored: any): ProfileForm {
   f.notes = stored?.notes ?? "";
   // Empty for legacy profiles; snapped by useEffect.
   f.gpu_preset_id = stored?._meta?.gpu_preset_id ?? "";
+  f.browser_brand = stored?.browser?.brand ?? "";
+  f.engine_major = stored?.browser?.engine ?? "";
   f.user_agent = stored?.navigator?.user_agent ?? f.user_agent;
   f.hardware_concurrency = stored?.navigator?.hardware_concurrency ?? 8;
   f.device_memory = stored?.navigator?.device_memory ?? 16;
@@ -663,6 +671,11 @@ function toStored(f: ProfileForm, lib: FingerprintEntry | null): any {
       platform_version: f.platform_version,
     };
   }
+
+  if (f.browser_brand || f.engine_major) {
+    base.browser = { ...(f.browser_brand ? { brand: f.browser_brand } : {}), ...(f.engine_major ? { engine: f.engine_major } : {}) };
+  }
+  if (f.browser_brand) base.client_hints = { ...(base.client_hints || {}), brand: f.browser_brand };
 
   base.media_devices = {
     audio_input_count: f.media_audio_in,
@@ -773,6 +786,7 @@ export default function App() {
             {section === "settings" && <SettingsView />}
           </main>
           <ToastHost />
+          <EngineDownloadHost />
           <ConfirmHost />
         </div>
       </FirstRunGate>
@@ -2048,6 +2062,29 @@ const OS_OPTIONS: { id: OsPlatform; label: string }[] = [
   { id: "Android", label: "Android" },
 ];
 
+type EngineBuild = { major: string; version: string; default: boolean; installed: boolean };
+const BROWSER_BRANDS = ["Chrome", "Edge", "Opera", "Vivaldi", "Brave"];
+
+/** Bottom-corner progress while an older browser engine downloads on a profile's first start. */
+function EngineDownloadHost() {
+  const [p, setP] = useState<{ label: string; phase: string; percent: number } | null>(null);
+  useEffect(() => {
+    let un: (() => void) | null = null;
+    listen<{ label: string; phase: string; percent: number }>("engine:progress", (e) => {
+      setP(e.payload.phase === "done" ? null : e.payload);
+    }).then((f) => { un = f; }).catch(() => {});
+    return () => { un?.(); };
+  }, []);
+  if (!p) return null;
+  return (
+    <div className="engine-dl card">
+      <div className="small"><b>{p.label}</b></div>
+      <UsageBar share={p.percent / 100} left={p.phase === "extract" ? "Unpacking…" : "Downloading…"} right={`${p.percent}%`} />
+      <div className="muted small">Only the first time a profile uses this version.</div>
+    </div>
+  );
+}
+
 const OS_ICON: Record<OsPlatform, string> = { macOS: "💻", Windows: "🪟", Linux: "🐧", iOS: "📱", Android: "🤖" };
 
 function InlineEditor({
@@ -2066,6 +2103,8 @@ function InlineEditor({
 
   // OS filter init from bound fingerprint's platform; new profile uses host OS.
   const currentFp = fingerprints.find((x) => x.id === f.gpu_preset_id);
+  const [engines, setEngines] = useState<EngineBuild[]>([]);
+  useEffect(() => { invoke<EngineBuild[]>("engine_builds").then(setEngines).catch(() => {}); }, []);
   const [osFilter, setOsFilter] = useState<OsPlatform>(
     (currentFp?.platform as OsPlatform) ?? HOST_OS
   );
@@ -2157,6 +2196,30 @@ function InlineEditor({
               options={gpusForOs.map((g) => ({ value: g.id, label: g.label }))}
             />
           </label>
+
+          {(osFilter === "Windows" || osFilter === "macOS" || osFilter === "Linux") && (
+            <div className="ie-row2">
+              <label>
+                <span className="lbl">Browser</span>
+                <CSSelect
+                  value={f.browser_brand || (currentFp?.chrome && BROWSER_BRANDS.includes(currentFp.chrome) ? currentFp.chrome : "Chrome")}
+                  onChange={(v) => u("browser_brand", v)}
+                  options={BROWSER_BRANDS.map((b) => ({ value: b, label: b }))}
+                />
+              </label>
+              <label>
+                <span className="lbl">Version</span>
+                <CSSelect
+                  value={f.engine_major || (engines[0]?.major ?? "")}
+                  onChange={(v) => u("engine_major", engines[0] && v === engines[0].major ? "" : v)}
+                  options={engines.map((e) => ({
+                    value: e.major,
+                    label: `${e.major}${e.default ? " (newest)" : ""}${e.installed ? "" : " · downloads on first start"}`,
+                  }))}
+                />
+              </label>
+            </div>
+          )}
 
           <SelectField
             label="CPU cores"

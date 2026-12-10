@@ -1137,6 +1137,7 @@ pub fn run() {
             account_logout,
             account_veilo_proxies,
             account_premium_fingerprints,
+            runtime::engine_builds,
             vphone_status,
             vphone_add,
             vphone_remove,

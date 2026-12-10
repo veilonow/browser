@@ -37,10 +37,57 @@ pub fn host_archive() -> Option<EngineArchive> {
 }
 
 pub fn download_url(archive: &EngineArchive) -> String {
-    format!(
-        "https://github.com/adryfish/fingerprint-chromium/releases/download/{ENGINE_VERSION}/{}",
-        archive.file
-    )
+    download_url_for(ENGINE_VERSION, archive)
+}
+
+pub fn download_url_for(version: &str, archive: &EngineArchive) -> String {
+    format!("https://github.com/adryfish/fingerprint-chromium/releases/download/{version}/{}", archive.file)
+}
+
+/// A real engine build a profile can run on, so its browser version is genuine, not just a label.
+pub struct EngineBuild {
+    pub major: &'static str,
+    pub version: &'static str,
+    pub archive: EngineArchive,
+}
+
+#[cfg_attr(not(all(target_os = "windows", target_arch = "x86_64")), allow(unused_macros))]
+macro_rules! older {
+    ($major:literal, $ver:literal, $sha:literal) => {
+        EngineBuild {
+            major: $major,
+            version: $ver,
+            archive: EngineArchive {
+                file: concat!("ungoogled-chromium_", $ver, "-1.1_windows_x64.zip"),
+                sha256: $sha,
+                top_dir: concat!("ungoogled-chromium_", $ver, "-1.1_windows_x64"),
+                exe: "chrome.exe",
+            },
+        }
+    };
+}
+
+/// Every engine this host can run: the pinned default first, then older Windows builds.
+/// Older digests come from the GitHub release downloads (Dec 2026); 150 is left out because
+/// it crashes on canvas readback (#94).
+pub fn builds() -> Vec<EngineBuild> {
+    let mut out = Vec::new();
+    if let Some(a) = host_archive() {
+        out.push(EngineBuild { major: ENGINE_VERSION.split('.').next().unwrap_or(""), version: ENGINE_VERSION, archive: a });
+    }
+    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+    out.extend([
+        older!("144", "144.0.7559.132", "ab409667ca7ec3d67a060f1ffea8bd3a450b71ed54d17b361024986e7edd0996"),
+        older!("142", "142.0.7444.175", "c99406fe2822cd6b7281b8eb54469bb59b2f1ec13e8d4d0f1f16e871fa25e7ab"),
+        older!("139", "139.0.7258.154", "d3991ba80f165936c3a01f2bfbfcbe5d6134fc0c5f2ef317ff3aedfa6b20d7c2"),
+        older!("138", "138.0.7204.183", "4979a5fad4bbf936096eb7b192486c55de85bd248410fc84f12b18fe82d54ce3"),
+    ]);
+    out
+}
+
+/// The engine major a stored profile asked for (None = the default engine).
+pub fn wanted_major(cfg: &Map<String, Value>) -> Option<String> {
+    str_at(cfg, &["browser", "engine"]).map(str::to_string)
 }
 
 /// Stable 32-bit seed per profile (FNV-1a), so a profile keeps its fingerprint across launches.
@@ -168,6 +215,15 @@ pub fn fingerprint_args(cfg: &Map<String, Value>, profile_id: &str) -> Vec<Strin
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn default_engine_is_listed_first_and_profiles_pick_by_major() {
+        let b = builds();
+        assert_eq!(b[0].version, ENGINE_VERSION);
+        let cfg = json!({ "browser": { "engine": "142" } });
+        assert_eq!(wanted_major(cfg.as_object().unwrap()).as_deref(), Some("142"));
+        assert_eq!(wanted_major(json!({}).as_object().unwrap()), None);
+    }
 
     fn cfg(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()
