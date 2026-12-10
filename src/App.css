@@ -2755,3 +2755,8 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .android-proxy-cell select { min-width: 200px; max-width: 260px; }
 .android-custom-proxy { display: flex; gap: 6px; align-items: center; }
 .android-custom-proxy input { width: 150px; }
+.beta-tag { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: #fff; background: #f472b6; border-radius: 99px; padding: 2px 8px; vertical-align: middle; }
+.iphone-intro { margin-bottom: 12px; border-color: #f472b655; }
+.iphone-checks { margin: 0 0 14px; }
+.iphone-log { white-space: pre-wrap; max-height: 260px; overflow: auto; margin: 8px 0 0; }
+.warn-text { color: var(--warn); }

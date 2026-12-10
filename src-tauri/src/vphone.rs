@@ -1,0 +1,215 @@
+//! Experimental iPhone (beta) through vphone-windows (MIT, github.com/atomsprout/vphone-windows).
+//! Veilo doesn't bundle it or any Apple software: the customer installs vphone-windows, makes
+//! phone folders with its wizard, and Veilo starts, stops and drives them through its scripts.
+
+use serde::{Deserialize, Serialize};
+use std::path::{Path, PathBuf};
+use tokio::process::Command;
+
+pub const RELEASES_URL: &str = "https://github.com/atomsprout/vphone-windows/releases/latest";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Phone {
+    pub id: String,
+    pub name: String,
+    pub folder: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Install {
+    pub launcher: String,
+    pub ctl: Option<String>,
+}
+
+/// vphone.cmd and vphone-ctl.ps1 under an install folder (they sit in app\ today).
+pub fn locate_in(root: &Path) -> Option<Install> {
+    fn find(dir: &Path, name: &str, depth: u32) -> Option<PathBuf> {
+        let direct = dir.join(name);
+        if direct.is_file() {
+            return Some(direct);
+        }
+        if depth == 0 {
+            return None;
+        }
+        let mut subdirs: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.is_dir()).collect();
+        subdirs.sort();
+        subdirs.iter().find_map(|d| find(d, name, depth - 1))
+    }
+    let launcher = find(root, "vphone.cmd", 3)?;
+    let ctl = find(root, "vphone-ctl.ps1", 3);
+    Some(Install { launcher: launcher.display().to_string(), ctl: ctl.map(|p| p.display().to_string()) })
+}
+
+pub fn locate() -> Option<Install> {
+    if let Ok(dir) = std::env::var("VPHONE_HOME") {
+        return locate_in(Path::new(&dir));
+    }
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    locate_in(&PathBuf::from(local).join("Programs").join("vphone-windows"))
+}
+
+/// Last `n` lines of a log, for showing why a phone didn't start.
+pub fn tail_lines(text: &str, n: usize) -> String {
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    lines[lines.len().saturating_sub(n)..].join("\n")
+}
+
+fn registry_path() -> anyhow::Result<PathBuf> {
+    Ok(crate::store::config_root()?.join("vphone-phones.json"))
+}
+
+pub fn phones() -> Vec<Phone> {
+    registry_path()
+        .ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save(list: &[Phone]) -> anyhow::Result<()> {
+    std::fs::write(registry_path()?, serde_json::to_vec_pretty(list)?)?;
+    Ok(())
+}
+
+pub fn add(folder: &str, name: &str) -> anyhow::Result<Phone> {
+    let dir = Path::new(folder);
+    anyhow::ensure!(dir.is_dir(), "That folder doesn't exist.");
+    let mut list = phones();
+    anyhow::ensure!(!list.iter().any(|p| Path::new(&p.folder) == dir), "That phone folder is already in the list.");
+    let name = if name.trim().is_empty() {
+        dir.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "iPhone".into())
+    } else {
+        name.trim().to_string()
+    };
+    let phone = Phone { id: uuid::Uuid::new_v4().simple().to_string()[..8].to_string(), name, folder: folder.to_string() };
+    list.push(phone.clone());
+    save(&list)?;
+    Ok(phone)
+}
+
+pub fn remove(id: &str) -> anyhow::Result<()> {
+    let list: Vec<Phone> = phones().into_iter().filter(|p| p.id != id).collect();
+    save(&list)
+}
+
+fn phone(id: &str) -> anyhow::Result<Phone> {
+    phones().into_iter().find(|p| p.id == id).ok_or_else(|| anyhow::anyhow!("That iPhone is no longer in the list."))
+}
+
+pub fn log_tail(id: &str) -> String {
+    let Ok(p) = phone(id) else { return String::new() };
+    let err = std::fs::read_to_string(Path::new(&p.folder).join("qemu.err.log")).unwrap_or_default();
+    tail_lines(&err, 12)
+}
+
+fn launcher() -> anyhow::Result<Install> {
+    locate().ok_or_else(|| anyhow::anyhow!("vphone-windows isn't installed. Install it first from the iPhone (beta) page."))
+}
+
+/// `vphone.cmd -VM <folder>`; vphone opens its own window for the phone.
+pub async fn start(id: &str) -> anyhow::Result<()> {
+    let p = phone(id)?;
+    let inst = launcher()?;
+    let mut cmd = Command::new("cmd");
+    cmd.args(["/C", &inst.launcher, "-VM", &p.folder]);
+    if let Some(dir) = Path::new(&inst.launcher).parent() {
+        cmd.current_dir(dir);
+    }
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+    cmd.kill_on_drop(false).spawn()?;
+    Ok(())
+}
+
+pub async fn stop() -> anyhow::Result<()> {
+    let inst = launcher()?;
+    let mut cmd = Command::new("cmd");
+    cmd.args(["/C", &inst.launcher, "-Stop"]);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+    let out = cmd.output().await?;
+    anyhow::ensure!(out.status.success(), "vphone could not stop the phone: {}", String::from_utf8_lossy(&out.stderr).trim());
+    Ok(())
+}
+
+/// Home / Unlock / Screenshot through vphone-ctl.ps1; returns the screenshot path for "screenshot".
+pub async fn control(action: &str) -> anyhow::Result<Option<String>> {
+    let inst = launcher()?;
+    let ctl = inst.ctl.ok_or_else(|| anyhow::anyhow!("This vphone-windows version has no control script."))?;
+    let mut args = vec!["-NoProfile".to_string(), "-ExecutionPolicy".into(), "Bypass".into(), "-File".into(), ctl];
+    let mut shot = None;
+    match action {
+        "home" => args.extend(["-Button".into(), "home".into()]),
+        "unlock" => args.push("-Unlock".into()),
+        "screenshot" => {
+            let path = std::env::temp_dir().join(format!("veilo-iphone-{}.jpg", chrono_like_stamp()));
+            args.extend(["-Screenshot".into(), path.display().to_string()]);
+            shot = Some(path.display().to_string());
+        }
+        other => anyhow::bail!("Unknown iPhone action \"{other}\"."),
+    }
+    let mut cmd = Command::new("powershell");
+    cmd.args(&args);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+    let out = cmd.output().await?;
+    anyhow::ensure!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr).trim());
+    Ok(shot)
+}
+
+fn chrono_like_stamp() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Free space on the drive holding `path`, in GiB; vphone needs about 150 GiB per phone.
+pub fn free_gb(path: &Path) -> Option<u64> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let mut free: u64 = 0;
+        // SAFETY: wide is NUL-terminated; the other out-pointers may be null.
+        let ok = unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(wide.as_ptr(), &mut free, std::ptr::null_mut(), std::ptr::null_mut())
+        };
+        return (ok != 0).then_some(free / (1024 * 1024 * 1024));
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// WSL2 is required by vphone's phone-folder wizard.
+pub async fn wsl_ready() -> bool {
+    let mut cmd = Command::new("wsl");
+    cmd.arg("--status");
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+    matches!(cmd.output().await, Ok(o) if o.status.success())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_launcher_and_control_script_in_the_app_folder() {
+        let root = tempfile::tempdir().unwrap();
+        let app = root.path().join("app");
+        std::fs::create_dir_all(&app).unwrap();
+        std::fs::write(app.join("vphone.cmd"), "").unwrap();
+        std::fs::write(app.join("vphone-ctl.ps1"), "").unwrap();
+        let inst = locate_in(root.path()).unwrap();
+        assert!(inst.launcher.ends_with("vphone.cmd"));
+        assert!(inst.ctl.unwrap().ends_with("vphone-ctl.ps1"));
+        assert!(locate_in(&root.path().join("missing")).is_none());
+    }
+
+    #[test]
+    fn log_tail_keeps_the_last_non_empty_lines() {
+        assert_eq!(tail_lines("a\n\nb\nc\n\n", 2), "b\nc");
+        assert_eq!(tail_lines("only", 5), "only");
+    }
+}

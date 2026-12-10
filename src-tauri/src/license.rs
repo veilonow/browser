@@ -33,6 +33,9 @@ struct AccountFile {
     device_id: String,
     token: Option<String>,
     license: Option<String>,
+    /// Invite-only features the shop turned on for this account, e.g. "iphone".
+    #[serde(default)]
+    features: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -45,6 +48,7 @@ pub struct AccountStatus {
     pub until: u64,
     pub buy_url: String,
     pub reason: Option<String>,
+    pub features: Vec<String>,
 }
 
 fn now() -> u64 {
@@ -151,6 +155,7 @@ pub fn status() -> AccountStatus {
             until: l.until,
             buy_url,
             reason: None,
+            features: f.features.clone(),
         },
         Err(e) => {
             // An expired license still says who is signed in and what they had.
@@ -167,6 +172,7 @@ pub fn status() -> AccountStatus {
                 until: stale.as_ref().map_or(0, |l| l.until),
                 buy_url,
                 reason: Some(e.to_string()),
+                features: Vec::new(),
             }
         }
     }
@@ -179,6 +185,17 @@ struct ApiReply {
     error: Option<String>,
     #[serde(default)]
     signed_out: bool,
+    #[serde(default)]
+    account: Option<serde_json::Value>,
+}
+
+fn features_of(account: &Option<serde_json::Value>) -> Vec<String> {
+    account
+        .as_ref()
+        .and_then(|a| a.get("features"))
+        .and_then(|f| f.as_array())
+        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .unwrap_or_default()
 }
 
 async fn post(action: &str, body: serde_json::Value, token: Option<&str>) -> Result<ApiReply> {
@@ -218,6 +235,7 @@ pub async fn login(email: &str, password: &str) -> Result<AccountStatus> {
     verify_signed(LICENSE_KEY_SPKI, &license, &f.device_id)?;
     f.token = Some(token);
     f.license = Some(license);
+    f.features = features_of(&r.account);
     save(&f)?;
     Ok(status())
 }
@@ -232,9 +250,11 @@ pub async fn refresh() -> Result<AccountStatus> {
     if r.signed_out {
         f.token = None;
         f.license = None;
+        f.features.clear();
         save(&f)?;
     } else if let Some(l) = r.license {
         f.license = Some(l);
+        f.features = features_of(&r.account);
         save(&f)?;
     } else if let Some(e) = r.error {
         bail!(e);

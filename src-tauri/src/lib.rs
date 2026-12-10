@@ -9,6 +9,7 @@ mod dpapi;
 mod fingerprints;
 mod gpu_override;
 mod mobile;
+mod vphone;
 mod launch;
 mod license;
 mod mcp_setup;
@@ -202,7 +203,7 @@ fn host_logical_cores() -> u32 {
 }
 
 /// Host physical RAM in GiB, best-effort per OS.
-fn host_ram_gb() -> Option<u32> {
+pub(crate) fn host_ram_gb() -> Option<u32> {
     #[cfg(target_os = "macos")]
     {
         let out = std::process::Command::new("sysctl")
@@ -978,6 +979,69 @@ async fn account_buy_premium(codes: Vec<String>) -> Result<license::PremiumPurch
     license::buy_premium(codes).await.map_err(|e| format!("{e:#}"))
 }
 
+/// Everything the iPhone (beta) page shows: install, requirements, the phone list.
+#[tauri::command]
+async fn vphone_status() -> Value {
+    let install = vphone::locate();
+    let phones: Vec<Value> = vphone::phones()
+        .into_iter()
+        .map(|p| {
+            let free = vphone::free_gb(std::path::Path::new(&p.folder));
+            serde_json::json!({ "id": p.id, "name": p.name, "folder": p.folder, "free_gb": free })
+        })
+        .collect();
+    serde_json::json!({
+        "installed": install.is_some(),
+        "install": install,
+        "ram_gb": host_ram_gb(),
+        "wsl": vphone::wsl_ready().await,
+        "windows": cfg!(target_os = "windows"),
+        "phones": phones,
+        "releases_url": vphone::RELEASES_URL,
+    })
+}
+
+#[tauri::command]
+fn vphone_add(folder: String, name: String) -> Result<vphone::Phone, String> {
+    vphone::add(&folder, &name).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn vphone_remove(id: String) -> Result<(), String> {
+    vphone::remove(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn vphone_start(id: String) -> Result<(), String> {
+    vphone::start(&id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn vphone_stop() -> Result<(), String> {
+    vphone::stop().await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn vphone_control(action: String) -> Result<Option<String>, String> {
+    vphone::control(&action).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn vphone_log(id: String) -> String {
+    vphone::log_tail(&id)
+}
+
+/// Opens the vphone-windows app itself, where new phone folders are made.
+#[tauri::command]
+async fn vphone_open_app() -> Result<(), String> {
+    let inst = vphone::locate().ok_or("vphone-windows isn't installed.")?;
+    let mut cmd = tokio::process::Command::new("cmd");
+    cmd.args(["/C", &inst.launcher]);
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn account_logout() -> Result<license::AccountStatus, String> {
     license::logout().await.map_err(|e| format!("{e:#}"))
@@ -1074,6 +1138,14 @@ pub fn run() {
             account_logout,
             account_veilo_proxies,
             account_premium_fingerprints,
+            vphone_status,
+            vphone_add,
+            vphone_remove,
+            vphone_start,
+            vphone_stop,
+            vphone_control,
+            vphone_log,
+            vphone_open_app,
             account_overview,
             account_buy_premium,
         ])

@@ -264,7 +264,7 @@ type ApiInfo = {
   base_url: string;
   token: string;
 };
-type Section = "browsers" | "android" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings";
+type Section = "browsers" | "android" | "iphone" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings";
 type AndroidManagerStatus = { running: boolean; pid: number | null; base_url: string; config_path: string };
 type AndroidHostCheck = { name: string; ok: boolean; detail: string };
 type AndroidValidation = { ok: boolean; runtime?: string; checks: AndroidHostCheck[] };
@@ -694,6 +694,15 @@ type Theme = "dark" | "light";
 
 export default function App() {
   const [section, setSection] = useState<Section>("browsers");
+  // Invite-only pages the shop turned on for this account (Admin → Accounts → "iPhone beta").
+  const [features, setFeatures] = useState<string[]>([]);
+  useEffect(() => {
+    const load = () => invoke<AccountStatus>("account_status").then((s) => setFeatures(s.features ?? [])).catch(() => {});
+    load();
+    const t = window.setInterval(load, 60_000);
+    window.addEventListener(ACCOUNT_CHANGED, load);
+    return () => { window.clearInterval(t); window.removeEventListener(ACCOUNT_CHANGED, load); };
+  }, []);
   const [theme, setTheme] = useState<Theme>(
     () => (localStorage.getItem("veilo-theme") as Theme) || "dark",
   );
@@ -749,12 +758,14 @@ export default function App() {
           <Sidebar
             section={section}
             onSelect={setSection}
+            iphone={features.includes("iphone")}
             theme={theme}
             onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
           />
           <main className="main">
             {section === "browsers" && <BrowsersView />}
             {section === "android" && <AndroidView />}
+            {section === "iphone" && features.includes("iphone") && <IphoneView />}
             {section === "proxies" && <ProxiesView />}
             {section === "fingerprints" && <FingerprintsView />}
             {section === "androidTemplates" && <AndroidTemplatesView onOpenAndroid={() => setSection("android")} />}
@@ -771,10 +782,11 @@ export default function App() {
 }
 
 function Sidebar({
-  section, onSelect, theme, onToggleTheme,
+  section, onSelect, iphone, theme, onToggleTheme,
 }: {
   section: Section;
   onSelect: (s: Section) => void;
+  iphone: boolean;
   theme: "dark" | "light";
   onToggleTheme: () => void;
 }) {
@@ -784,6 +796,7 @@ function Sidebar({
       items: [
         { id: "browsers", label: "Browsers", svg: <IconShard /> },
         { id: "android", label: "Android", svg: <IconPhone /> },
+        ...(iphone ? [{ id: "iphone" as Section, label: "iPhone (beta)", svg: <IconPhone /> }] : []),
         { id: "proxies", label: "Proxies", svg: <IconWire /> },
       ],
     },
@@ -2536,6 +2549,124 @@ function androidLabel(image: string): string {
   return ANDROID_NAMES[api] ?? (api ? `Android API ${api}` : "");
 }
 
+type VphoneStatus = {
+  installed: boolean;
+  install: { launcher: string; ctl: string | null } | null;
+  ram_gb: number | null;
+  wsl: boolean;
+  windows: boolean;
+  phones: { id: string; name: string; folder: string; free_gb: number | null }[];
+  releases_url: string;
+};
+
+/** Experimental iPhones through vphone-windows; shown only to invited accounts. */
+function IphoneView() {
+  const [st, setSt] = useState<VphoneStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [log, setLog] = useState<{ id: string; text: string } | null>(null);
+  const refresh = () => invoke<VphoneStatus>("vphone_status").then(setSt).catch((e) => toast.err(String(e)));
+  useEffect(() => { refresh(); }, []);
+  const run = async (label: string, fn: () => Promise<unknown>) => {
+    setBusy(true);
+    try { await fn(); if (label) toast.ok(label); await refresh(); }
+    catch (e) { toast.err(String(e)); }
+    finally { setBusy(false); }
+  };
+  const addFolder = () => run("", async () => {
+    const dir = await open({ directory: true, title: "Choose a phone folder made in vphone-windows" });
+    if (typeof dir !== "string") return;
+    const p = await invoke<{ name: string }>("vphone_add", { folder: dir, name: "" });
+    toast.ok(`Added ${p.name}`);
+  });
+  const start = (id: string, name: string) => run(`${name} is starting. The first start can take 10–15 minutes.`, async () => {
+    await invoke("vphone_start", { id });
+    window.setTimeout(async () => {
+      const text = await invoke<string>("vphone_log", { id }).catch(() => "");
+      if (/error|fatal|failed/i.test(text)) setLog({ id, text });
+    }, 20_000);
+  });
+  if (!st) return null;
+  const checks = [
+    { ok: st.windows, label: "Windows 10 or 11 (64-bit)" },
+    { ok: (st.ram_gb ?? 0) >= 15, label: `16 GB memory or more${st.ram_gb ? ` (this PC: ${st.ram_gb} GB)` : ""}` },
+    { ok: st.wsl, label: "WSL2 installed (admin PowerShell: wsl --install --no-distribution, then restart)" },
+    { ok: st.installed, label: "vphone-windows installed" },
+  ];
+  return (
+    <section className="page">
+      <Topbar crumbs={["Workspace", "iPhone (beta)"]} search="" onSearch={() => {}} />
+      <div className="page-title">
+        <h1>iPhone <span className="beta-tag">beta</span></h1>
+        <div className="page-actions">
+          <button className="btn-ghost" onClick={() => refresh()} disabled={busy}>Refresh</button>
+          {st.installed && <button className="btn-ghost" onClick={() => run("vphone-windows opened. Use “Make a phone folder…” there.", () => invoke("vphone_open_app"))} disabled={busy}>Make a new iPhone…</button>}
+          {st.installed && <button className="btn-primary" onClick={addFolder} disabled={busy}>Add phone folder</button>}
+        </div>
+      </div>
+      <div className="card iphone-intro">
+        <p className="small" style={{ margin: 0 }}>
+          A virtual iPhone running real iOS on this PC, through the open-source <b>vphone-windows</b> project. It's early:
+          slow next to a real phone, no App Store or Apple ID sign-in, and the phone uses this PC's own internet connection (no proxy yet).
+          Each phone needs about 150 GB of free disk space and an NVIDIA graphics card.
+        </p>
+      </div>
+      <ul className="android-setup-parts iphone-checks">
+        {checks.map((c) => <li key={c.label} className={c.ok ? "ok" : ""}>{c.ok ? "✓" : "○"} {c.label}</li>)}
+      </ul>
+      {!st.installed && (
+        <div className="account-row" style={{ justifyContent: "flex-start" }}>
+          <button className="btn-primary" onClick={() => openUrl(st.releases_url).catch(() => {})}>Download vphone-windows</button>
+          <button className="btn-ghost" onClick={() => refresh()}>I've installed it — check again</button>
+        </div>
+      )}
+      {st.installed && st.phones.length === 0 && (
+        <div className="empty">
+          No iPhones yet. Click <b>Make a new iPhone…</b>, create a phone folder in vphone-windows (the first time takes a while),
+          then come back and click <b>Add phone folder</b>.
+        </div>
+      )}
+      {st.phones.length > 0 && (
+        <div className="table-wrap android-table-wrap">
+          <table>
+            <thead><tr><th>Name</th><th>Folder</th><th>Free space</th><th>Actions</th></tr></thead>
+            <tbody>
+              {st.phones.map((p) => (
+                <tr key={p.id}>
+                  <td>{p.name}</td>
+                  <td className="mono small" title={p.folder}>{p.folder}</td>
+                  <td className={p.free_gb !== null && p.free_gb < 20 ? "warn-text" : ""}>{p.free_gb !== null ? `${p.free_gb} GB` : "—"}</td>
+                  <td>
+                    <div className="row-actions">
+                      <button className="btn-primary btn-sm" onClick={() => start(p.id, p.name)} disabled={busy || !st.installed}>Turn on</button>
+                      <button className="btn-ghost btn-sm" onClick={() => run("Shutting down", () => invoke("vphone_stop"))} disabled={busy || !st.installed}>Turn off</button>
+                      <button className="btn-ghost btn-sm" onClick={() => run("", () => invoke("vphone_control", { action: "home" }))} disabled={busy || !st.install?.ctl}>Home</button>
+                      <button className="btn-ghost btn-sm" onClick={() => run("", () => invoke("vphone_control", { action: "unlock" }))} disabled={busy || !st.install?.ctl}>Unlock</button>
+                      <button className="btn-ghost btn-sm" onClick={() => run("", async () => {
+                        const path = await invoke<string | null>("vphone_control", { action: "screenshot" });
+                        if (path) await openPath(path);
+                      })} disabled={busy || !st.install?.ctl}>Screenshot</button>
+                      <button className="btn-ghost btn-sm" onClick={async () => setLog({ id: p.id, text: (await invoke<string>("vphone_log", { id: p.id })) || "The log is empty." })}>Log</button>
+                      <button className="btn-ghost btn-sm danger" onClick={async () => {
+                        if ((await confirmModal({ title: "Remove from list", message: `Remove ${p.name} from this list? Its folder and the phone stay on disk.`, danger: true })) === true) run("Removed from the list", () => invoke("vphone_remove", { id: p.id }));
+                      }}>Remove</button>
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {log && (
+        <div className="card" style={{ marginTop: 12 }}>
+          <div className="acct-head"><h3>vphone log</h3><button className="btn-ghost btn-sm" onClick={() => setLog(null)}>Close</button></div>
+          <pre className="mono small iphone-log">{log.text}</pre>
+        </div>
+      )}
+    </section>
+  );
+}
+
 type AndroidImages = {
   images: { api: number; label: string; image: string; installed: boolean }[];
   job: { running: boolean; step: string; percent: number; error: string | null; done: boolean };
@@ -4254,6 +4385,7 @@ type AccountStatus = {
   until: number;
   buy_url: string;
   reason: string | null;
+  features?: string[];
 };
 
 const SIGNUP_URL = "https://veilonow.io/signup.php?plan=br-pro";
