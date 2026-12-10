@@ -2641,7 +2641,7 @@ type VphoneStatus = {
   ram_gb: number | null;
   wsl: boolean;
   windows: boolean;
-  phones: { id: string; name: string; folder: string; free_gb: number | null }[];
+  phones: { id: string; name: string; folder: string; free_gb: number | null; built: boolean }[];
   releases_url: string;
 };
 
@@ -2753,6 +2753,14 @@ function IphoneView() {
                   <td className="iphone-status">
                     {(() => {
                       const b = bootState(p.id);
+                      if (!p.built) return (
+                        <>
+                          <span className="iphone-pill busy">Not built yet</span>
+                          <div className="muted small iphone-detail">
+                            In vphone: “Make a phone folder…”, pick this folder, click Start. Takes about 2 hours, once.
+                          </div>
+                        </>
+                      );
                       if (!b) return <span className="muted small">Off</span>;
                       return (
                         <>
@@ -2767,7 +2775,9 @@ function IphoneView() {
                   <td className={p.free_gb !== null && p.free_gb < 20 ? "warn-text" : ""}>{p.free_gb !== null ? `${p.free_gb} GB` : "—"}</td>
                   <td>
                     <div className="row-actions">
-                      <button className="btn-primary btn-sm" onClick={() => start(p.id, p.name)} disabled={busy || !st.installed || ["busy", "ok"].includes(bootState(p.id)?.tone ?? "")}>Turn on</button>
+                      {p.built
+                        ? <button className="btn-primary btn-sm" onClick={() => start(p.id, p.name)} disabled={busy || !st.installed || ["busy", "ok"].includes(bootState(p.id)?.tone ?? "")}>Turn on</button>
+                        : <button className="btn-primary btn-sm" onClick={() => run("vphone opened. Choose “Make a phone folder…” and pick this phone's folder.", () => invoke("vphone_open_app"))} disabled={busy || !st.installed}>Build in vphone</button>}
                       <button className="btn-ghost btn-sm" onClick={() => run("Shutting down", async () => { await invoke("vphone_stop"); setBoot(null); })} disabled={busy || !st.installed}>Turn off</button>
                       <button className="btn-ghost btn-sm" onClick={() => run("", () => invoke("vphone_control", { action: "home" }))} disabled={busy || !st.install?.ctl}>Home</button>
                       <button className="btn-ghost btn-sm" onClick={() => run("", () => invoke("vphone_control", { action: "unlock" }))} disabled={busy || !st.install?.ctl}>Unlock</button>

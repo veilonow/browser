@@ -995,7 +995,8 @@ async fn vphone_status() -> Value {
         .into_iter()
         .map(|p| {
             let free = vphone::free_gb(std::path::Path::new(&p.folder));
-            serde_json::json!({ "id": p.id, "name": p.name, "folder": p.folder, "free_gb": free })
+            let built = vphone::is_built(std::path::Path::new(&p.folder));
+            serde_json::json!({ "id": p.id, "name": p.name, "folder": p.folder, "free_gb": free, "built": built })
         })
         .collect();
     serde_json::json!({

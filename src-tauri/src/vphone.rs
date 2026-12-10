@@ -120,6 +120,11 @@ fn strip_ansi_block(text: &str) -> String {
     text.lines().map(strip_ansi).collect::<Vec<_>>().join("\n")
 }
 
+/// vphone.ps1 refuses a folder without Disk.img: the phone hasn't been built there yet.
+pub fn is_built(folder: &Path) -> bool {
+    folder.join("Disk.img").is_file()
+}
+
 fn launcher() -> anyhow::Result<Install> {
     locate().ok_or_else(|| anyhow::anyhow!("vphone-windows isn't installed. Install it first from the iPhone (beta) page."))
 }
@@ -127,6 +132,11 @@ fn launcher() -> anyhow::Result<Install> {
 /// `vphone.cmd -VM <folder>`; vphone opens its own window for the phone.
 pub async fn start(id: &str) -> anyhow::Result<()> {
     let p = phone(id)?;
+    anyhow::ensure!(
+        is_built(Path::new(&p.folder)),
+        "This iPhone isn't built yet. Open vphone, choose \"Make a phone folder…\", pick {} and click Start (about 2 hours).",
+        p.folder
+    );
     let inst = launcher()?;
     let mut cmd = Command::new("cmd");
     cmd.args(["/C", &inst.launcher, "-VM", &p.folder]);
@@ -331,6 +341,16 @@ mod tests {
         assert_eq!(combined_log(start, ""), "[vphone start-up]\n> vphone.cmd -VM \"C:\\x\"\nERROR: no VM found in C:\\x");
         assert_eq!(combined_log("", ""), "");
         assert_eq!(combined_log("", "qemu: boom"), "[QEMU]\nqemu: boom");
+    }
+
+    #[test]
+    fn a_folder_counts_as_built_only_with_its_disk_image() {
+        let dir = std::env::temp_dir().join(format!("veilo-vphone-built-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!is_built(&dir));
+        std::fs::write(dir.join("Disk.img"), b"x").unwrap();
+        assert!(is_built(&dir));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
