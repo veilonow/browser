@@ -2735,3 +2735,5 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .android-setup-progress { width: min(560px, 100%); display: flex; flex-direction: column; gap: 6px; }
 .android-setup-licence { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--tx-2); }
 .android-setup-licence a { color: var(--accent-hi); }
+.android-table-wrap .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.android-table-wrap .row-actions button { white-space: nowrap; }

@@ -375,6 +375,10 @@ pub async fn android_use_saved_proxy(instance_id: String, proxy_id: String) -> R
         .ok_or_else(|| "That proxy no longer exists in your proxy list.".to_string())?;
     let front = crate::xray::start_http_front(&p).await.map_err(|e| format!("{e:#}"))?;
     let port = front.addr.port();
+    // Prove the proxy works from the PC first; otherwise the phone just shows HTTP 503.
+    let exit_ip = check_front(port).await.map_err(|e| {
+        format!("\"{}\" isn't working right now ({e}). Try it with Test on the Proxies page, or pick another proxy.", p.name)
+    })?;
     let body = serde_json::json!({ "host": "127.0.0.1", "port": port, "proxy_id": format!("saved:{proxy_id}") });
     let path = format!("/instances/{instance_id}/set-proxy");
     let (value, status) = android_request_json("POST", &path, Some(body)).await?;
@@ -382,7 +386,31 @@ pub async fn android_use_saved_proxy(instance_id: String, proxy_id: String) -> R
         return Err(value.get("detail").and_then(|d| d.as_str()).unwrap_or("The phone did not accept the proxy").to_string());
     }
     phone_proxies().lock().await.insert(instance_id, front);
+    let mut value = value;
+    value["exit_ip"] = Value::String(exit_ip);
     Ok(value)
+}
+
+/// Fetches the exit IP through a local HTTP front, the same way the phone's Chrome will.
+async fn check_front(port: u16) -> Result<String, String> {
+    let client = reqwest::Client::builder()
+        .proxy(reqwest::Proxy::all(format!("http://127.0.0.1:{port}")).map_err(|e| e.to_string())?)
+        .timeout(Duration::from_secs(20))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let resp = client.get("https://api.ipify.org").send().await.map_err(|e| {
+        let mut msg = e.to_string();
+        let mut src = std::error::Error::source(&e);
+        while let Some(inner) = src {
+            msg = format!("{msg}: {inner}");
+            src = inner.source();
+        }
+        msg
+    })?;
+    if !resp.status().is_success() {
+        return Err(format!("the proxy answered {}", resp.status()));
+    }
+    resp.text().await.map(|t| t.trim().to_string()).map_err(|e| e.to_string())
 }
 
 /// Clears a phone's proxy and stops its local front, if it had one.

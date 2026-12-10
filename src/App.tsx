@@ -2758,7 +2758,8 @@ function AndroidView() {
 
   const setProxy = (item: AndroidInstance) => run("Proxy assigned", async () => {
     if (phoneProxy && phoneProxy !== "custom") {
-      await invoke("android_use_saved_proxy", { instanceId: item.id, proxyId: phoneProxy });
+      const r = await invoke<{ exit_ip?: string }>("android_use_saved_proxy", { instanceId: item.id, proxyId: phoneProxy });
+      if (r.exit_ip) toast.ok(`The phone now browses from ${r.exit_ip}`);
       return;
     }
     await invoke("android_post", {
@@ -2878,28 +2879,35 @@ function AndroidView() {
       <div className="table-wrap android-table-wrap">
         <table>
           <thead>
-            <tr><th>Name</th><th>Status</th><th>ADB</th><th>Proxy</th><th>Image</th><th>Created</th><th>Actions</th></tr>
+            <tr><th>Name</th><th>Status</th><th>Proxy</th><th>Created</th><th>Actions</th></tr>
           </thead>
           <tbody>
             {instances.map((item) => (
               <tr key={item.id}>
-                <td>{item.name}</td>
-                <td><span className={`status-pill status-${item.status.toLowerCase()}`}>{item.status}</span></td>
-                <td className="mono">{item.adb_host}:{item.adb_port}</td>
+                <td title={`${item.image} · ADB ${item.adb_host}:${item.adb_port}`}>{item.name}</td>
+                <td><span className={`status-pill status-${item.status.toLowerCase()}`}>{item.status === "running" ? "on" : "off"}</span></td>
                 <td className={item.proxy_id?.startsWith("saved:") ? "" : "mono"}>{proxyLabel(item.proxy_id)}</td>
-                <td className="mono">{item.image}</td>
                 <td>{new Date(item.created_at).toLocaleString()}</td>
                 <td>
                   <div className="row-actions">
-                    <button className="btn-ghost btn-sm" onClick={() => startInstance(item)} disabled={busy || !managerOnline}>Start</button>
-                    <button className="btn-ghost btn-sm" onClick={() => run("Stopped", () => invoke("android_post", { path: `/instances/${item.id}/stop`, body: {} }))} disabled={busy || !managerOnline}>Stop</button>
-                    <button className="btn-ghost btn-sm" onClick={() => installApk(item)} disabled={busy || !managerOnline || !apkPath.trim()}>APK</button>
-                    <button className="btn-ghost btn-sm" onClick={() => openScreenshot(item)} disabled={busy || !managerOnline}>Shot</button>
-                    <button className="btn-ghost btn-sm" onClick={() => run("Screen opened", () => openAndroidScreen(item), false)} disabled={busy || !managerOnline}>Screen</button>
-                    <button className="btn-ghost btn-sm" onClick={() => setProxy(item)} disabled={busy || !managerOnline || !proxyReady}
-                      title={proxyReady ? "Give this phone the proxy chosen above" : "Choose a proxy above first"}>Proxy</button>
-                    <button className="btn-ghost btn-sm" onClick={() => run("Proxy cleared", () => invoke("android_clear_proxy", { instanceId: item.id }))} disabled={busy || !managerOnline}>Clear</button>
-                    <button className="btn-ghost btn-sm danger" onClick={() => run("Deleted", () => invoke("android_delete", { path: `/instances/${item.id}` }))} disabled={busy || !managerOnline}>Delete</button>
+                    {item.status === "running" ? (
+                      <>
+                        <button className="btn-primary btn-sm" onClick={() => run("Screen opened", () => openAndroidScreen(item), false)} disabled={busy || !managerOnline}
+                          title="Open the phone's screen in a window. Closing that window leaves the phone running.">Show screen</button>
+                        <button className="btn-ghost btn-sm" onClick={() => run("Phone turned off", () => invoke("android_post", { path: `/instances/${item.id}/stop`, body: {} }))} disabled={busy || !managerOnline}
+                          title="Shut the phone down. Its apps and data are kept.">Turn off</button>
+                        <button className="btn-ghost btn-sm" onClick={() => setProxy(item)} disabled={busy || !managerOnline || !proxyReady}
+                          title={proxyReady ? "Give this phone the proxy chosen above" : "Choose a proxy above first"}>Use proxy</button>
+                        {item.proxy_id && <button className="btn-ghost btn-sm" onClick={() => run("Proxy removed", () => invoke("android_clear_proxy", { instanceId: item.id }))} disabled={busy || !managerOnline}>Remove proxy</button>}
+                        <button className="btn-ghost btn-sm" onClick={() => installApk(item)} disabled={busy || !managerOnline || !apkPath.trim()}
+                          title={apkPath.trim() ? "Install the APK chosen above" : "Choose an APK file above first"}>Install APK</button>
+                        <button className="btn-ghost btn-sm" onClick={() => openScreenshot(item)} disabled={busy || !managerOnline}>Screenshot</button>
+                      </>
+                    ) : (
+                      <button className="btn-primary btn-sm" onClick={() => startInstance(item)} disabled={busy || !managerOnline}
+                        title="Boot the phone and open its screen">Turn on</button>
+                    )}
+                    <button className="btn-ghost btn-sm danger" onClick={async () => { if ((await confirmModal({ title: "Delete phone", message: `Delete ${item.name}? Its apps and data are erased.`, danger: true })) === true) run("Phone deleted", () => invoke("android_delete", { path: `/instances/${item.id}` })); }} disabled={busy || !managerOnline}>Delete</button>
                   </div>
                 </td>
               </tr>
