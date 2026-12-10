@@ -1,6 +1,6 @@
 [package]
 name = "veilo-browser"
-version = "0.1.26"
+version = "0.1.27"
 description = "Veilo Browser - antidetect browser for Veilo proxies"
 authors = ["Veilo"]
 license = "MIT"
@@ -53,6 +53,8 @@ aes-gcm = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa", "pkcs8", "std"] }
 tempfile = "3"
+tokio-tungstenite = { version = "0.24", default-features = false, features = ["connect"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

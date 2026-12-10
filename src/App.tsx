@@ -4,6 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
+import { formatBytes, headersToText, prettyBody, textToHeaders, toCurl, type Header } from "./traffic-format";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { librarySections } from "./library-sections";
 import { randomPersonName } from "./profile-names";
@@ -264,7 +265,7 @@ type ApiInfo = {
   base_url: string;
   token: string;
 };
-type Section = "browsers" | "android" | "iphone" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings";
+type Section = "browsers" | "android" | "iphone" | "traffic" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings";
 type AndroidManagerStatus = { running: boolean; pid: number | null; base_url: string; config_path: string };
 type AndroidHostCheck = { name: string; ok: boolean; detail: string };
 type AndroidValidation = { ok: boolean; runtime?: string; checks: AndroidHostCheck[] };
@@ -777,6 +778,7 @@ export default function App() {
             section={section}
             onSelect={setSection}
             iphone={features.includes("iphone")}
+            traffic={features.includes("traffic")}
             theme={theme}
             onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
           />
@@ -784,6 +786,7 @@ export default function App() {
             {section === "browsers" && <BrowsersView />}
             {section === "android" && <AndroidView />}
             {section === "iphone" && features.includes("iphone") && <IphoneView />}
+            {section === "traffic" && features.includes("traffic") && <TrafficView />}
             {section === "proxies" && <ProxiesView />}
             {section === "fingerprints" && <FingerprintsView />}
             {section === "androidTemplates" && <AndroidTemplatesView onOpenAndroid={() => setSection("android")} />}
@@ -801,11 +804,12 @@ export default function App() {
 }
 
 function Sidebar({
-  section, onSelect, iphone, theme, onToggleTheme,
+  section, onSelect, iphone, traffic, theme, onToggleTheme,
 }: {
   section: Section;
   onSelect: (s: Section) => void;
   iphone: boolean;
+  traffic: boolean;
   theme: "dark" | "light";
   onToggleTheme: () => void;
 }) {
@@ -817,6 +821,7 @@ function Sidebar({
         { id: "android", label: "Android", svg: <IconPhone /> },
         ...(iphone ? [{ id: "iphone" as Section, label: "iPhone (beta)", svg: <IconPhone /> }] : []),
         { id: "proxies", label: "Proxies", svg: <IconWire /> },
+        ...(traffic ? [{ id: "traffic" as Section, label: "Traffic (beta)", svg: <IconWire /> }] : []),
       ],
     },
     {
@@ -2646,6 +2651,238 @@ type VphoneStatus = {
 };
 
 /** Experimental iPhones through vphone-windows; shown only to invited accounts. */
+// ---------- Traffic inspector (beta) ----------
+
+type TrafficRow = {
+  id: number; rev: number; method: string; url: string; rtype: string; status: number | null; mime: string;
+  size: number | null; started: number; duration_ms: number | null; failed: string | null; edited: boolean; done: boolean;
+};
+type TrafficEntry = TrafficRow & {
+  status_text: string; protocol: string; remote_ip: string; req_headers: Header[]; post_data: string | null; resp_headers: Header[];
+};
+type PausedReq = { id: number; method: string; url: string; rtype: string; headers: Header[]; post_data: string | null };
+type InterceptCfg = { on: boolean; filter: string; types: string[] };
+type TrafficSnap = { alive: boolean; rows: TrafficRow[]; rev: number; generation: number; reset: boolean; paused: PausedReq[]; intercept?: InterceptCfg };
+
+const INTERCEPT_TYPES = ["Document", "XHR", "Fetch", "Script", "Stylesheet", "Image", "Font", "Media", "Other"];
+
+function TrafficView() {
+  const [profiles, setProfiles] = useState<ProfileMeta[]>([]);
+  const [pid, setPid] = useState<string>("");
+  const [snap, setSnap] = useState<{ alive: boolean; paused: PausedReq[] }>({ alive: false, paused: [] });
+  const [rows, setRows] = useState<Map<number, TrafficRow>>(new Map());
+  const cursor = useRef({ rev: 0, generation: 0 });
+  const [cfg, setCfg] = useState<InterceptCfg>({ on: false, filter: "", types: ["Document", "XHR", "Fetch"] });
+  const [search, setSearch] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sel, setSel] = useState<TrafficEntry | null>(null);
+  const [body, setBody] = useState<{ id: number; text: string } | null>(null);
+  const [edit, setEdit] = useState<{ id: number; method: string; url: string; headers: string; body: string } | null>(null);
+
+  useEffect(() => {
+    invoke<ProfileMeta[]>("profile_list").then((l) => {
+      setProfiles(l);
+      setPid((cur) => cur || l[0]?.id || "");
+    }).catch(() => {});
+  }, []);
+
+  // Poll the inspector: only rows that changed since the last poll come back.
+  useEffect(() => {
+    if (!pid) return;
+    cursor.current = { rev: 0, generation: -1 };
+    setRows(new Map());
+    setSel(null);
+    let stop = false;
+    const tick = async () => {
+      try {
+        const s = await invoke<TrafficSnap>("traffic_rows", { profileId: pid, sinceRev: cursor.current.rev, generation: cursor.current.generation });
+        if (stop) return;
+        cursor.current = { rev: s.rev, generation: s.generation };
+        setSnap({ alive: s.alive, paused: s.paused });
+        if (s.intercept && s.alive) setCfg((c) => (c.on === s.intercept!.on ? c : { ...c, on: s.intercept!.on }));
+        if (s.reset || s.rows.length) {
+          setRows((prev) => {
+            const next = s.reset ? new Map<number, TrafficRow>() : new Map(prev);
+            for (const r of s.rows) next.set(r.id, r);
+            return next;
+          });
+        }
+      } catch { /* the next tick retries */ }
+    };
+    tick();
+    const t = setInterval(tick, 700);
+    return () => { stop = true; clearInterval(t); };
+  }, [pid]);
+
+  // The editor follows the oldest paused request.
+  const head = snap.paused[0];
+  useEffect(() => {
+    if (!head) { setEdit(null); return; }
+    setEdit((e) => (e && e.id === head.id ? e : { id: head.id, method: head.method, url: head.url, headers: headersToText(head.headers), body: head.post_data ?? "" }));
+  }, [head?.id]);
+
+  const run = async (fn: () => Promise<unknown>, ok?: string) => {
+    setBusy(true);
+    try { await fn(); if (ok) toast.ok(ok); } catch (e) { toast.err(String(e)); } finally { setBusy(false); }
+  };
+  const applyIntercept = (next: InterceptCfg) => {
+    setCfg(next);
+    if (snap.alive) run(() => invoke("traffic_set_intercept", { profileId: pid, cfg: next }));
+  };
+  const openProfile = () => run(async () => {
+    await invoke("traffic_open", { profileId: pid });
+    if (cfg.on) await invoke("traffic_set_intercept", { profileId: pid, cfg });
+  }, "Inspector attached. Browse in the profile's window and requests appear here.");
+  const forward = () => edit && run(() => {
+    const original = snap.paused.find((p) => p.id === edit.id);
+    const changed = !original || original.method !== edit.method || original.url !== edit.url
+      || headersToText(original.headers) !== edit.headers || (original.post_data ?? "") !== edit.body;
+    return invoke("traffic_forward", {
+      profileId: pid, id: edit.id,
+      edit: changed ? { method: edit.method.trim().toUpperCase(), url: edit.url.trim(), headers: textToHeaders(edit.headers), post_data: edit.body ? edit.body : null } : null,
+    });
+  });
+  const exportHar = () => run(async () => {
+    const name = profiles.find((p) => p.id === pid)?.name ?? "profile";
+    const path = await saveDialog({ defaultPath: `${name.replace(/[^\w .-]/g, "")} traffic.har`, filters: [{ name: "HAR", extensions: ["har"] }] });
+    if (!path) return;
+    const n = await invoke<number>("traffic_export_har", { profileId: pid, path });
+    toast.ok(`Saved ${n} requests. Open the file in Burp, Chrome DevTools or Fiddler.`);
+  });
+  const select = async (id: number) => {
+    setBody(null);
+    try { setSel(await invoke<TrafficEntry>("traffic_entry", { profileId: pid, id })); } catch (e) { toast.err(String(e)); }
+  };
+  const loadBody = (id: number) => run(async () => {
+    const r = await invoke<{ body: string; base64: boolean }>("traffic_body", { profileId: pid, id });
+    setBody({ id, text: r.base64 ? `(binary, ${formatBytes(r.body.length * 0.75)}: not shown)` : prettyBody(r.body, sel?.mime ?? "") });
+  });
+
+  const q = search.trim().toLowerCase();
+  const list = [...rows.values()].filter((r) => !q || r.url.toLowerCase().includes(q) || r.method.toLowerCase() === q || String(r.status ?? "").startsWith(q)).sort((a, b) => b.id - a.id).slice(0, 800);
+  const statusTone = (r: TrafficRow) => (r.failed ? "err" : r.status == null ? "" : r.status >= 400 ? "err" : r.status >= 300 ? "warn" : "ok");
+  const short = (u: string) => { try { const x = new URL(u); return { host: x.host, path: x.pathname + x.search }; } catch { return { host: "", path: u }; } };
+
+  return (
+    <section className="page traffic-page">
+      <Topbar crumbs={["Workspace", "Traffic (beta)"]} search="" onSearch={() => {}} />
+      <div className="page-title">
+        <h1>Traffic <span className="beta-tag">beta</span></h1>
+        <div className="page-actions">
+          <div className="traffic-profile">
+            <CSSelect value={pid} onChange={(v) => setPid(v)} placeholder="Choose a profile" options={profiles.map((p) => ({ value: p.id, label: p.name }))} />
+          </div>
+          {snap.alive
+            ? <button className="btn-ghost" onClick={() => run(() => invoke("traffic_close", { profileId: pid }), "Inspector detached. The profile keeps running.")} disabled={busy}>Detach</button>
+            : <button className="btn-primary" onClick={openProfile} disabled={busy || !pid}>Open with inspector</button>}
+          <button className="btn-ghost" onClick={() => run(() => invoke("traffic_clear", { profileId: pid }))} disabled={busy || !snap.alive}>Clear</button>
+          <button className="btn-ghost" onClick={exportHar} disabled={busy || !snap.alive || rows.size === 0}>Export HAR</button>
+        </div>
+      </div>
+
+      {!snap.alive && (
+        <div className="card">
+          <p className="small" style={{ margin: 0 }}>
+            See every request a profile makes, and pause, edit or drop them before they leave, like Burp Suite. It works from inside
+            the browser, so there's no certificate to install and websites still see the profile's normal connection. Pick a profile and
+            click <b>Open with inspector</b>; if it's already open, close its window first. Works with Chrome-family profiles, not Firefox.
+          </p>
+        </div>
+      )}
+
+      {snap.alive && (
+        <div className="traffic-bar">
+          <button className={`traffic-toggle ${cfg.on ? "on" : ""}`} onClick={() => applyIntercept({ ...cfg, on: !cfg.on })} disabled={busy}>
+            <span className="dot" />Intercept {cfg.on ? "on" : "off"}
+          </button>
+          <input className="traffic-filter" placeholder="Only pause URLs containing…" value={cfg.filter}
+            onChange={(e) => setCfg({ ...cfg, filter: e.target.value })}
+            onBlur={() => applyIntercept(cfg)} onKeyDown={(e) => { if (e.key === "Enter") applyIntercept(cfg); }} />
+          <div className="traffic-types">
+            {INTERCEPT_TYPES.map((t) => (
+              <button key={t} className={`chip ${cfg.types.includes(t) ? "on" : ""}`}
+                onClick={() => applyIntercept({ ...cfg, types: cfg.types.includes(t) ? cfg.types.filter((x) => x !== t) : [...cfg.types, t] })}>{t}</button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {edit && head && (
+        <div className="card traffic-paused">
+          <div className="traffic-paused-head">
+            <b>Paused · {head.rtype}</b>
+            <span className="muted small">{snap.paused.length > 1 ? `${snap.paused.length - 1} more waiting` : "Edit it, then send it on or drop it"}</span>
+          </div>
+          <div className="traffic-line">
+            <input className="mono traffic-method" value={edit.method} onChange={(e) => setEdit({ ...edit, method: e.target.value })} />
+            <input className="mono" value={edit.url} onChange={(e) => setEdit({ ...edit, url: e.target.value })} />
+          </div>
+          <label className="lbl">Headers (one per line)</label>
+          <textarea className="mono" rows={7} value={edit.headers} onChange={(e) => setEdit({ ...edit, headers: e.target.value })} />
+          <label className="lbl">Body</label>
+          <textarea className="mono" rows={3} value={edit.body} placeholder="(no body)" onChange={(e) => setEdit({ ...edit, body: e.target.value })} />
+          <div className="row-actions">
+            <button className="btn-primary btn-sm" onClick={forward} disabled={busy}>Forward</button>
+            <button className="btn-ghost btn-sm danger" onClick={() => run(() => invoke("traffic_drop", { profileId: pid, id: edit.id }))} disabled={busy}>Drop</button>
+            <button className="btn-ghost btn-sm" onClick={() => run(() => invoke("traffic_forward_all", { profileId: pid }))} disabled={busy}>Forward all ({snap.paused.length})</button>
+          </div>
+        </div>
+      )}
+
+      {snap.alive && (
+        <div className="traffic-body">
+          <div className="traffic-list">
+            <input className="traffic-search" placeholder="Search URL, method or status…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <div className="table-wrap">
+              <table className="traffic-table">
+                <thead><tr><th>#</th><th>Method</th><th>Status</th><th>Type</th><th>URL</th><th>Size</th><th>Time</th></tr></thead>
+                <tbody>
+                  {list.map((r) => {
+                    const u = short(r.url);
+                    return (
+                      <tr key={r.id} className={sel?.id === r.id ? "sel" : ""} onClick={() => select(r.id)}>
+                        <td className="muted">{r.id}</td>
+                        <td className="mono">{r.method}{r.edited && <span className="traffic-edited" title="You edited this request">✎</span>}</td>
+                        <td className={`mono st-${statusTone(r)}`} title={r.failed ?? undefined}>{r.failed ? r.failed.replace(/^net::ERR_/, "").replace(/_/g, " ").toLowerCase() : r.status ?? (r.done ? "—" : "…")}</td>
+                        <td className="muted">{r.rtype}</td>
+                        <td className="traffic-url" title={r.url}><span className="host">{u.host}</span><span className="path">{u.path}</span></td>
+                        <td className="muted">{formatBytes(r.size)}</td>
+                        <td className="muted">{r.duration_ms != null ? `${Math.round(r.duration_ms)} ms` : ""}</td>
+                      </tr>
+                    );
+                  })}
+                  {list.length === 0 && <tr><td colSpan={7} className="muted small">Nothing yet. Load a page in the profile's window.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          {sel && (
+            <div className="card traffic-detail">
+              <div className="traffic-detail-head">
+                <div className="mono small traffic-detail-url">{sel.method} {sel.url}</div>
+                <div className="row-actions">
+                  <button className="btn-ghost btn-sm" onClick={() => { navigator.clipboard.writeText(toCurl(sel.method, sel.url, sel.req_headers, sel.post_data)); toast.ok("Copied as curl"); }}>Copy as curl</button>
+                  <button className="btn-ghost btn-sm" onClick={() => setSel(null)}>Close</button>
+                </div>
+              </div>
+              <p className="muted small">{sel.status ?? "—"} {sel.status_text} · {sel.protocol || "?"} · {sel.remote_ip || "no IP"} · {sel.mime || "no type"}</p>
+              <h4>Request headers</h4>
+              <pre className="mono traffic-pre">{headersToText(sel.req_headers) || "(none)"}</pre>
+              {sel.post_data && (<><h4>Request body</h4><pre className="mono traffic-pre">{prettyBody(sel.post_data, "")}</pre></>)}
+              <h4>Response headers</h4>
+              <pre className="mono traffic-pre">{headersToText(sel.resp_headers) || "(none yet)"}</pre>
+              <h4>Response body</h4>
+              {body?.id === sel.id
+                ? <pre className="mono traffic-pre">{body.text || "(empty)"}</pre>
+                : <button className="btn-ghost btn-sm" onClick={() => loadBody(sel.id)} disabled={busy || !sel.done}>Load body</button>}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 function IphoneView() {
   const [st, setSt] = useState<VphoneStatus | null>(null);
   const [busy, setBusy] = useState(false);

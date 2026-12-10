@@ -1,0 +1,797 @@
+//! Traffic inspector (beta): watches and pauses a profile's requests from inside Chrome over
+//! CDP (Network + Fetch). Chrome keeps its own TLS, so there is no certificate to trust and
+//! sites see the profile's real connection fingerprint, unlike a MITM proxy such as Burp.
+
+use anyhow::{anyhow, Context, Result};
+use futures_util::{SinkExt, StreamExt};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
+use tokio::sync::{mpsc, oneshot};
+use tokio_tungstenite::tungstenite::Message;
+
+/// Oldest rows are dropped past this, so a long session can't eat the PC's memory.
+const MAX_ENTRIES: usize = 5000;
+const TRIM_TO: usize = 4000;
+
+// ---------- CDP connection ----------
+
+struct Cdp {
+    out: mpsc::UnboundedSender<String>,
+    next: AtomicU64,
+    waiting: Mutex<HashMap<u64, oneshot::Sender<std::result::Result<Value, String>>>>,
+}
+
+impl Cdp {
+    async fn call(&self, session: Option<&str>, method: &str, params: Value) -> Result<Value> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        self.waiting.lock().unwrap().insert(id, tx);
+        let mut msg = json!({ "id": id, "method": method, "params": params });
+        if let Some(s) = session {
+            msg["sessionId"] = json!(s);
+        }
+        self.out.send(msg.to_string()).map_err(|_| anyhow!("The browser closed."))?;
+        match tokio::time::timeout(std::time::Duration::from_secs(15), rx).await {
+            Ok(Ok(Ok(v))) => Ok(v),
+            Ok(Ok(Err(e))) => Err(anyhow!("{method}: {e}")),
+            Ok(Err(_)) => Err(anyhow!("The browser closed.")),
+            Err(_) => {
+                self.waiting.lock().unwrap().remove(&id);
+                Err(anyhow!("{method}: the browser didn't answer"))
+            }
+        }
+    }
+
+    fn resolve(&self, msg: &Value) {
+        let Some(id) = msg.get("id").and_then(Value::as_u64) else { return };
+        if let Some(tx) = self.waiting.lock().unwrap().remove(&id) {
+            let r = match msg.get("error") {
+                Some(e) => Err(e.get("message").and_then(Value::as_str).unwrap_or("error").to_string()),
+                None => Ok(msg.get("result").cloned().unwrap_or(Value::Null)),
+            };
+            let _ = tx.send(r);
+        }
+    }
+}
+
+// ---------- captured traffic ----------
+
+pub type Headers = Vec<(String, String)>;
+
+#[derive(Clone, Serialize, Default)]
+pub struct Entry {
+    pub id: u64,
+    pub rev: u64,
+    #[serde(skip)]
+    session: String,
+    #[serde(skip)]
+    request_id: String,
+    pub method: String,
+    pub url: String,
+    pub rtype: String,
+    pub status: Option<u16>,
+    pub status_text: String,
+    pub mime: String,
+    pub protocol: String,
+    pub remote_ip: String,
+    pub req_headers: Headers,
+    pub post_data: Option<String>,
+    pub resp_headers: Headers,
+    pub size: Option<f64>,
+    /// Wall-clock start, seconds since 1970.
+    pub started: f64,
+    #[serde(skip)]
+    started_mono: f64,
+    pub duration_ms: Option<f64>,
+    pub failed: Option<String>,
+    pub edited: bool,
+    pub done: bool,
+}
+
+/// Row for the list: everything except headers and bodies.
+#[derive(Serialize)]
+pub struct Row {
+    pub id: u64,
+    pub rev: u64,
+    pub method: String,
+    pub url: String,
+    pub rtype: String,
+    pub status: Option<u16>,
+    pub mime: String,
+    pub size: Option<f64>,
+    pub started: f64,
+    pub duration_ms: Option<f64>,
+    pub failed: Option<String>,
+    pub edited: bool,
+    pub done: bool,
+}
+
+#[derive(Clone, Serialize)]
+pub struct Paused {
+    pub id: u64,
+    #[serde(skip)]
+    session: String,
+    #[serde(skip)]
+    fetch_id: String,
+    #[serde(skip)]
+    network_id: String,
+    pub method: String,
+    pub url: String,
+    pub rtype: String,
+    pub headers: Headers,
+    pub post_data: Option<String>,
+}
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct InterceptCfg {
+    pub on: bool,
+    /// Only pause URLs containing this text; empty = every URL.
+    pub filter: String,
+    /// CDP resource types to pause, e.g. Document, XHR, Fetch.
+    pub types: Vec<String>,
+}
+
+#[derive(Default)]
+struct State {
+    entries: Vec<Entry>,
+    by_key: HashMap<String, u64>,
+    extra_req: HashMap<String, Headers>,
+    extra_resp: HashMap<String, Headers>,
+    edited_ids: HashMap<String, bool>,
+    paused: Vec<Paused>,
+    sessions: Vec<String>,
+    intercept: InterceptCfg,
+    next_id: u64,
+    rev: u64,
+    /// Bumped by Clear so the page drops what it has.
+    generation: u64,
+}
+
+impl State {
+    fn bump(&mut self) -> u64 {
+        self.rev += 1;
+        self.rev
+    }
+    fn entry_mut(&mut self, key: &str) -> Option<&mut Entry> {
+        let id = *self.by_key.get(key)?;
+        let rev = self.bump();
+        let e = self.entries.iter_mut().rev().find(|e| e.id == id)?;
+        e.rev = rev;
+        Some(e)
+    }
+    fn push(&mut self, mut e: Entry) {
+        self.next_id += 1;
+        e.id = self.next_id;
+        e.rev = self.bump();
+        self.by_key.insert(e.request_id.clone(), e.id);
+        self.entries.push(e);
+        if self.entries.len() > MAX_ENTRIES {
+            let cut = self.entries.len() - TRIM_TO;
+            self.entries.drain(..cut);
+            let keep: std::collections::HashSet<u64> = self.entries.iter().map(|e| e.id).collect();
+            self.by_key.retain(|_, id| keep.contains(id));
+        }
+    }
+}
+
+pub struct Inspector {
+    cdp: Cdp,
+    state: Mutex<State>,
+    alive: AtomicBool,
+}
+
+static INSPECTORS: LazyLock<Mutex<HashMap<String, Arc<Inspector>>>> = LazyLock::new(Default::default);
+
+pub fn get(profile_id: &str) -> Option<Arc<Inspector>> {
+    INSPECTORS.lock().unwrap().get(profile_id).cloned().filter(|i| i.alive.load(Ordering::Relaxed))
+}
+
+/// Browser-session events carry no sessionId; they are stored as "".
+fn session_of(s: &str) -> Option<&str> {
+    (!s.is_empty()).then_some(s)
+}
+
+fn headers_of(v: Option<&Value>) -> Headers {
+    match v {
+        Some(Value::Object(m)) => m.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or_default().to_string())).collect(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|h| (h["name"].as_str().unwrap_or_default().to_string(), h["value"].as_str().unwrap_or_default().to_string()))
+            .collect(),
+        _ => vec![],
+    }
+}
+
+fn header_value<'a>(h: &'a Headers, name: &str) -> Option<&'a str> {
+    h.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+}
+
+/// Fetch.enable patterns for the intercept settings.
+pub fn patterns(cfg: &InterceptCfg) -> Value {
+    let url = if cfg.filter.trim().is_empty() { "*".to_string() } else { format!("*{}*", cfg.filter.trim()) };
+    Value::Array(cfg.types.iter().map(|t| json!({ "urlPattern": url, "resourceType": t, "requestStage": "Request" })).collect())
+}
+
+impl Inspector {
+    /// Apply one CDP event to the captured traffic; returns follow-up work for new sessions.
+    fn on_event(&self, msg: &Value) -> Option<(String, String, bool)> {
+        let method = msg.get("method")?.as_str()?;
+        let p = msg.get("params")?;
+        let session = msg.get("sessionId").and_then(Value::as_str).unwrap_or("").to_string();
+        let mut st = self.state.lock().unwrap();
+        // Request ids carry the renderer's pid, so they are unique across the whole browser.
+        let key = |rid: &Value| rid.as_str().unwrap_or_default().to_string();
+        match method {
+            "Target.attachedToTarget" => {
+                let sid = p["sessionId"].as_str()?.to_string();
+                let kind = p["targetInfo"]["type"].as_str().unwrap_or("").to_string();
+                st.sessions.push(sid.clone());
+                return Some((sid, kind, p["waitingForDebugger"].as_bool().unwrap_or(false)));
+            }
+            "Target.detachedFromTarget" => {
+                let sid = p["sessionId"].as_str().unwrap_or_default();
+                st.sessions.retain(|s| s != sid);
+                st.paused.retain(|x| x.session != sid);
+            }
+            "Network.requestWillBeSent" => {
+                let k = key(&p["requestId"]);
+                if let Some(redirect) = p.get("redirectResponse") {
+                    let (status, text) = (redirect["status"].as_u64().map(|s| s as u16), redirect["statusText"].as_str().unwrap_or("").to_string());
+                    let ts = p["timestamp"].as_f64().unwrap_or(0.0);
+                    if let Some(e) = st.entry_mut(&k) {
+                        e.status = status;
+                        e.status_text = text;
+                        e.resp_headers = headers_of(redirect.get("headers"));
+                        e.duration_ms = Some((ts - e.started_mono) * 1000.0);
+                        e.done = true;
+                    }
+                }
+                let r = &p["request"];
+                let mut req_headers = headers_of(r.get("headers"));
+                if let Some(extra) = st.extra_req.remove(&k) {
+                    req_headers = extra;
+                }
+                if let Some(e) = st.entry_mut(&k).filter(|e| e.session.is_empty() && !e.done) {
+                    // Row made from a paused pop-up request; Network has now caught up with it.
+                    e.session = session.clone();
+                    e.started_mono = p["timestamp"].as_f64().unwrap_or(0.0);
+                    return None;
+                }
+                let edited = st.edited_ids.remove(&k).unwrap_or(false);
+                st.push(Entry {
+                    session: session.clone(),
+                    request_id: p["requestId"].as_str().unwrap_or_default().to_string(),
+                    method: r["method"].as_str().unwrap_or("GET").to_string(),
+                    url: format!("{}{}", r["url"].as_str().unwrap_or(""), r["urlFragment"].as_str().unwrap_or("")),
+                    rtype: p["type"].as_str().unwrap_or("Other").to_string(),
+                    req_headers,
+                    post_data: r["postData"].as_str().map(str::to_string),
+                    started: p["wallTime"].as_f64().unwrap_or(0.0),
+                    started_mono: p["timestamp"].as_f64().unwrap_or(0.0),
+                    edited,
+                    ..Default::default()
+                });
+            }
+            "Network.requestWillBeSentExtraInfo" => {
+                let k = key(&p["requestId"]);
+                let h = headers_of(p.get("headers"));
+                match st.entry_mut(&k) {
+                    Some(e) => e.req_headers = h,
+                    None => {
+                        st.extra_req.insert(k, h);
+                    }
+                }
+            }
+            "Network.responseReceived" => {
+                let k = key(&p["requestId"]);
+                let r = &p["response"];
+                let extra = st.extra_resp.remove(&k);
+                if let Some(e) = st.entry_mut(&k) {
+                    e.status = r["status"].as_u64().map(|s| s as u16);
+                    e.status_text = r["statusText"].as_str().unwrap_or("").to_string();
+                    e.mime = r["mimeType"].as_str().unwrap_or("").to_string();
+                    e.protocol = r["protocol"].as_str().unwrap_or("").to_string();
+                    e.remote_ip = r["remoteIPAddress"].as_str().unwrap_or("").to_string();
+                    e.resp_headers = extra.unwrap_or_else(|| headers_of(r.get("headers")));
+                }
+            }
+            "Network.responseReceivedExtraInfo" => {
+                let k = key(&p["requestId"]);
+                let h = headers_of(p.get("headers"));
+                match st.entry_mut(&k) {
+                    Some(e) => e.resp_headers = h,
+                    None => {
+                        st.extra_resp.insert(k, h);
+                    }
+                }
+            }
+            "Network.loadingFinished" => {
+                let k = key(&p["requestId"]);
+                let (ts, len) = (p["timestamp"].as_f64().unwrap_or(0.0), p["encodedDataLength"].as_f64());
+                if let Some(e) = st.entry_mut(&k) {
+                    e.duration_ms = Some((ts - e.started_mono) * 1000.0);
+                    e.size = len;
+                    e.done = true;
+                }
+            }
+            "Network.loadingFailed" => {
+                let k = key(&p["requestId"]);
+                let ts = p["timestamp"].as_f64().unwrap_or(0.0);
+                let err = p["errorText"].as_str().unwrap_or("failed").to_string();
+                let canceled = p["canceled"].as_bool().unwrap_or(false);
+                if let Some(e) = st.entry_mut(&k) {
+                    e.duration_ms = Some((ts - e.started_mono) * 1000.0);
+                    e.failed = Some(if canceled { "canceled".into() } else { err });
+                    e.done = true;
+                }
+            }
+            "Fetch.requestPaused" => {
+                let r = &p["request"];
+                let net = p["networkId"].as_str().unwrap_or_default().to_string();
+                if !net.is_empty() && !st.by_key.contains_key(&net) {
+                    // A new tab's first request can pause before its page session is listening.
+                    st.push(Entry {
+                        request_id: net.clone(),
+                        method: r["method"].as_str().unwrap_or("GET").to_string(),
+                        url: format!("{}{}", r["url"].as_str().unwrap_or(""), r["urlFragment"].as_str().unwrap_or("")),
+                        rtype: p["resourceType"].as_str().unwrap_or("Other").to_string(),
+                        req_headers: headers_of(r.get("headers")),
+                        post_data: r["postData"].as_str().map(str::to_string),
+                        started: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0),
+                        ..Default::default()
+                    });
+                }
+                st.next_id += 1;
+                let id = st.next_id;
+                st.paused.push(Paused {
+                    id,
+                    session,
+                    fetch_id: p["requestId"].as_str().unwrap_or_default().to_string(),
+                    network_id: p["networkId"].as_str().unwrap_or_default().to_string(),
+                    method: r["method"].as_str().unwrap_or("GET").to_string(),
+                    url: format!("{}{}", r["url"].as_str().unwrap_or(""), r["urlFragment"].as_str().unwrap_or("")),
+                    rtype: p["resourceType"].as_str().unwrap_or("Other").to_string(),
+                    headers: headers_of(r.get("headers")),
+                    post_data: r["postData"].as_str().map(str::to_string),
+                });
+            }
+            _ => {}
+        }
+        None
+    }
+
+    /// Network on, child frames and workers attached, then resume. Fetch runs browser-wide.
+    async fn setup_session(self: &Arc<Self>, sid: String, kind: String, waiting: bool) {
+        let s = Some(sid.as_str());
+        if kind != "tab" {
+            let _ = self.cdp.call(s, "Network.enable", json!({ "maxPostDataSize": 65536 })).await;
+        }
+        if matches!(kind.as_str(), "tab" | "page" | "iframe") {
+            let _ = self
+                .cdp
+                .call(s, "Target.setAutoAttach", json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }))
+                .await;
+        }
+        if waiting {
+            let _ = self.cdp.call(s, "Runtime.runIfWaitingForDebugger", json!({})).await;
+        }
+    }
+
+    pub fn rows(&self, since_rev: u64, generation: u64) -> Value {
+        let st = self.state.lock().unwrap();
+        let fresh = generation != st.generation;
+        let rows: Vec<Row> = st
+            .entries
+            .iter()
+            .filter(|e| fresh || e.rev > since_rev)
+            .map(|e| Row {
+                id: e.id,
+                rev: e.rev,
+                method: e.method.clone(),
+                url: e.url.clone(),
+                rtype: e.rtype.clone(),
+                status: e.status,
+                mime: e.mime.clone(),
+                size: e.size,
+                started: e.started,
+                duration_ms: e.duration_ms,
+                failed: e.failed.clone(),
+                edited: e.edited,
+                done: e.done,
+            })
+            .collect();
+        json!({
+            "rows": rows,
+            "rev": st.rev,
+            "generation": st.generation,
+            "reset": fresh,
+            "paused": st.paused,
+            "intercept": st.intercept,
+            "alive": self.alive.load(Ordering::Relaxed),
+        })
+    }
+
+    pub fn entry(&self, id: u64) -> Option<Entry> {
+        self.state.lock().unwrap().entries.iter().find(|e| e.id == id).cloned()
+    }
+
+    pub fn clear(&self) {
+        let mut st = self.state.lock().unwrap();
+        st.entries.clear();
+        st.by_key.clear();
+        st.generation += 1;
+    }
+
+    pub async fn body(&self, id: u64) -> Result<(String, bool)> {
+        let e = self.entry(id).ok_or_else(|| anyhow!("That request is no longer in the list."))?;
+        anyhow::ensure!(!e.session.is_empty(), "This tab opened before the inspector could read it, so its response wasn't captured. Reload the page to see it.");
+        let r = self
+            .cdp
+            .call(Some(&e.session), "Network.getResponseBody", json!({ "requestId": e.request_id }))
+            .await
+            .context("Chrome no longer has this response body (the page may have moved on)")?;
+        Ok((r["body"].as_str().unwrap_or("").to_string(), r["base64Encoded"].as_bool().unwrap_or(false)))
+    }
+
+    pub async fn set_intercept(&self, cfg: InterceptCfg) -> Result<()> {
+        self.state.lock().unwrap().intercept = cfg.clone();
+        // On the browser session, so a new tab's or pop-up's first request is caught too.
+        if cfg.on && !cfg.types.is_empty() {
+            self.cdp.call(None, "Fetch.enable", json!({ "patterns": patterns(&cfg) })).await?;
+        } else {
+            self.forward_all().await;
+            self.cdp.call(None, "Fetch.disable", json!({})).await?;
+        }
+        Ok(())
+    }
+
+    fn take_paused(&self, id: u64) -> Result<Paused> {
+        let mut st = self.state.lock().unwrap();
+        let i = st.paused.iter().position(|p| p.id == id).ok_or_else(|| anyhow!("That request was already sent on."))?;
+        Ok(st.paused.remove(i))
+    }
+
+    /// Send a paused request on, with the user's edits if any.
+    pub async fn forward(&self, id: u64, edit: Option<Edit>) -> Result<()> {
+        let p = self.take_paused(id)?;
+        let mut params = json!({ "requestId": p.fetch_id });
+        if let Some(e) = edit {
+            let changed = e.method != p.method || e.url != p.url || e.headers != p.headers || e.post_data != p.post_data;
+            if changed {
+                params["method"] = json!(e.method);
+                params["url"] = json!(e.url);
+                params["headers"] = Value::Array(e.headers.iter().map(|(k, v)| json!({ "name": k, "value": v })).collect());
+                if let Some(body) = &e.post_data {
+                    use base64::Engine;
+                    params["postData"] = json!(base64::engine::general_purpose::STANDARD.encode(body));
+                }
+                let mut st = self.state.lock().unwrap();
+                let key = p.network_id.clone();
+                match st.entry_mut(&key) {
+                    Some(en) => {
+                        en.edited = true;
+                        (en.method, en.url, en.req_headers, en.post_data) = (e.method, e.url, e.headers, e.post_data);
+                    }
+                    None => {
+                        st.edited_ids.insert(key, true);
+                    }
+                }
+            }
+        }
+        self.cdp.call(session_of(&p.session), "Fetch.continueRequest", params).await?;
+        Ok(())
+    }
+
+    pub async fn drop_request(&self, id: u64) -> Result<()> {
+        let p = self.take_paused(id)?;
+        self.cdp
+            .call(session_of(&p.session), "Fetch.failRequest", json!({ "requestId": p.fetch_id, "errorReason": "BlockedByClient" }))
+            .await?;
+        Ok(())
+    }
+
+    pub async fn forward_all(&self) {
+        let all: Vec<Paused> = std::mem::take(&mut self.state.lock().unwrap().paused);
+        for p in all {
+            let _ = self.cdp.call(session_of(&p.session), "Fetch.continueRequest", json!({ "requestId": p.fetch_id })).await;
+        }
+    }
+
+    pub fn har(&self) -> Value {
+        har_of(&self.state.lock().unwrap().entries)
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Edit {
+    pub method: String,
+    pub url: String,
+    pub headers: Headers,
+    pub post_data: Option<String>,
+}
+
+/// Connect to a profile's browser and start watching every tab, frame and worker.
+pub async fn attach(profile_id: &str, ws_url: &str) -> Result<Arc<Inspector>> {
+    if let Some(i) = get(profile_id) {
+        return Ok(i);
+    }
+    let (ws, _) = tokio_tungstenite::connect_async(ws_url).await.context("connect to the browser")?;
+    let (mut sink, mut stream) = ws.split();
+    let (tx, mut rx) = mpsc::unbounded_channel::<String>();
+    let insp = Arc::new(Inspector {
+        cdp: Cdp { out: tx, next: AtomicU64::new(1), waiting: Mutex::new(HashMap::new()) },
+        state: Mutex::new(State { intercept: InterceptCfg { types: vec!["Document".into(), "XHR".into(), "Fetch".into()], ..Default::default() }, ..Default::default() }),
+        alive: AtomicBool::new(true),
+    });
+    tokio::spawn(async move {
+        while let Some(m) = rx.recv().await {
+            if sink.send(Message::Text(m)).await.is_err() {
+                break;
+            }
+        }
+    });
+    let reader = insp.clone();
+    tokio::spawn(async move {
+        while let Some(Ok(m)) = stream.next().await {
+            let Message::Text(t) = m else { continue };
+            let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
+            if v.get("id").is_some() {
+                reader.cdp.resolve(&v);
+            } else if let Some((sid, kind, waiting)) = reader.on_event(&v) {
+                let i = reader.clone();
+                tokio::spawn(async move { i.setup_session(sid, kind, waiting).await });
+            }
+        }
+        reader.alive.store(false, Ordering::Relaxed);
+        reader.cdp.waiting.lock().unwrap().clear();
+    });
+    // Tabs first: a page under an attached tab is held until its Network is on, so a new
+    // tab's or pop-up's first request is logged too.
+    let filter = json!([{ "type": "browser", "exclude": true }, { "type": "page", "exclude": true }, {}]);
+    insp.cdp
+        .call(None, "Target.setAutoAttach", json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true, "filter": filter }))
+        .await?;
+    INSPECTORS.lock().unwrap().insert(profile_id.to_string(), insp.clone());
+    Ok(insp)
+}
+
+pub async fn detach(profile_id: &str) {
+    let insp = INSPECTORS.lock().unwrap().remove(profile_id);
+    if let Some(i) = insp {
+        i.forward_all().await;
+        let _ = i.cdp.call(None, "Fetch.disable", json!({})).await;
+        i.alive.store(false, Ordering::Relaxed);
+    }
+}
+
+fn iso8601(secs: f64) -> String {
+    let ms = (secs * 1000.0) as i64;
+    chrono::DateTime::from_timestamp_millis(ms)
+        .map(|d| d.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string())
+        .unwrap_or_default()
+}
+
+fn har_headers(h: &Headers) -> Value {
+    Value::Array(h.iter().map(|(k, v)| json!({ "name": k, "value": v })).collect())
+}
+
+/// HAR 1.2, which Burp, Chrome DevTools and Fiddler can all open.
+pub fn har_of(entries: &[Entry]) -> Value {
+    let list: Vec<Value> = entries
+        .iter()
+        .map(|e| {
+            let http = match e.protocol.as_str() {
+                "h2" => "HTTP/2.0",
+                "h3" => "HTTP/3",
+                "http/1.0" => "HTTP/1.0",
+                _ => "HTTP/1.1",
+            };
+            let query: Vec<Value> = url::Url::parse(&e.url)
+                .map(|u| u.query_pairs().map(|(k, v)| json!({ "name": k, "value": v })).collect())
+                .unwrap_or_default();
+            let mut request = json!({
+                "method": e.method, "url": e.url, "httpVersion": http, "cookies": [],
+                "headers": har_headers(&e.req_headers), "queryString": query, "headersSize": -1,
+                "bodySize": e.post_data.as_ref().map(|b| b.len() as i64).unwrap_or(0),
+            });
+            if let Some(body) = &e.post_data {
+                let mime = header_value(&e.req_headers, "content-type").unwrap_or("application/octet-stream");
+                request["postData"] = json!({ "mimeType": mime, "text": body });
+            }
+            let time = e.duration_ms.unwrap_or(0.0).max(0.0);
+            json!({
+                "startedDateTime": iso8601(e.started),
+                "time": time,
+                "request": request,
+                "response": {
+                    "status": e.status.unwrap_or(0), "statusText": e.status_text, "httpVersion": http, "cookies": [],
+                    "headers": har_headers(&e.resp_headers),
+                    "content": { "size": e.size.unwrap_or(0.0) as i64, "mimeType": e.mime },
+                    "redirectURL": header_value(&e.resp_headers, "location").unwrap_or(""),
+                    "headersSize": -1, "bodySize": e.size.map(|s| s as i64).unwrap_or(-1),
+                },
+                "cache": {},
+                "timings": { "send": 0, "wait": time, "receive": 0 },
+                "serverIPAddress": e.remote_ip,
+                "_resourceType": e.rtype,
+            })
+        })
+        .collect();
+    json!({ "log": { "version": "1.2", "creator": { "name": "Veilo Browser", "version": env!("CARGO_PKG_VERSION") }, "pages": [], "entries": list } })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn insp() -> Inspector {
+        let (tx, _rx) = mpsc::unbounded_channel();
+        Inspector { cdp: Cdp { out: tx, next: AtomicU64::new(1), waiting: Mutex::new(HashMap::new()) }, state: Mutex::default(), alive: AtomicBool::new(true) }
+    }
+
+    fn ev(i: &Inspector, method: &str, params: Value) {
+        i.on_event(&json!({ "method": method, "sessionId": "S1", "params": params }));
+    }
+
+    #[test]
+    fn a_redirect_becomes_two_rows_and_late_extra_headers_replace_the_basic_ones() {
+        let i = insp();
+        ev(&i, "Network.requestWillBeSent", json!({ "requestId": "1", "type": "Document", "timestamp": 10.0, "wallTime": 1765400000.0,
+            "request": { "method": "GET", "url": "http://a.test/", "headers": { "Accept": "*/*" } } }));
+        ev(&i, "Network.requestWillBeSent", json!({ "requestId": "1", "type": "Document", "timestamp": 10.2, "wallTime": 1765400000.2,
+            "redirectResponse": { "status": 301, "statusText": "Moved", "headers": { "Location": "https://a.test/" } },
+            "request": { "method": "GET", "url": "https://a.test/", "headers": {} } }));
+        ev(&i, "Network.requestWillBeSentExtraInfo", json!({ "requestId": "1", "headers": { "cookie": "sid=1" } }));
+        ev(&i, "Network.responseReceived", json!({ "requestId": "1", "response": { "status": 200, "statusText": "OK", "mimeType": "text/html", "protocol": "h2", "headers": {} } }));
+        ev(&i, "Network.loadingFinished", json!({ "requestId": "1", "timestamp": 10.5, "encodedDataLength": 1234.0 }));
+        let st = i.state.lock().unwrap();
+        assert_eq!(st.entries.len(), 2);
+        assert_eq!((st.entries[0].status, st.entries[0].url.as_str()), (Some(301), "http://a.test/"));
+        let second = &st.entries[1];
+        assert_eq!((second.status, second.size, second.done), (Some(200), Some(1234.0), true));
+        assert_eq!(second.req_headers, vec![("cookie".to_string(), "sid=1".to_string())]);
+        assert_eq!(second.duration_ms.map(|d| d.round()), Some(300.0));
+    }
+
+    #[test]
+    fn a_paused_request_nobody_logged_still_gets_a_row_and_network_then_fills_it_in() {
+        let i = insp();
+        i.on_event(&json!({ "method": "Fetch.requestPaused", "params": { "requestId": "interception-1", "networkId": "N1",
+            "resourceType": "Document", "request": { "method": "GET", "url": "https://pop.test/", "headers": {} } } }));
+        assert_eq!(i.state.lock().unwrap().entries.len(), 1);
+        ev(&i, "Network.requestWillBeSent", json!({ "requestId": "N1", "timestamp": 5.0, "wallTime": 1.0, "request": { "method": "GET", "url": "https://pop.test/" } }));
+        ev(&i, "Network.responseReceived", json!({ "requestId": "N1", "response": { "status": 200, "headers": {} } }));
+        let st = i.state.lock().unwrap();
+        assert_eq!(st.entries.len(), 1);
+        assert_eq!((st.entries[0].status, st.entries[0].session.as_str()), (Some(200), "S1"));
+    }
+
+    #[test]
+    fn rows_since_a_rev_return_only_what_changed() {
+        let i = insp();
+        ev(&i, "Network.requestWillBeSent", json!({ "requestId": "1", "timestamp": 1.0, "wallTime": 1.0, "request": { "method": "GET", "url": "https://x/1" } }));
+        ev(&i, "Network.requestWillBeSent", json!({ "requestId": "2", "timestamp": 1.0, "wallTime": 1.0, "request": { "method": "GET", "url": "https://x/2" } }));
+        let rev = i.rows(0, 0)["rev"].as_u64().unwrap();
+        ev(&i, "Network.responseReceived", json!({ "requestId": "1", "response": { "status": 404, "headers": {} } }));
+        let r = i.rows(rev, 0);
+        let rows = r["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["url"], "https://x/1");
+        assert_eq!(rows[0]["status"], 404);
+    }
+
+    #[test]
+    fn intercept_patterns_cover_each_chosen_type_with_the_url_filter() {
+        let p = patterns(&InterceptCfg { on: true, filter: " api/login ".into(), types: vec!["XHR".into(), "Fetch".into()] });
+        assert_eq!(p, json!([
+            { "urlPattern": "*api/login*", "resourceType": "XHR", "requestStage": "Request" },
+            { "urlPattern": "*api/login*", "resourceType": "Fetch", "requestStage": "Request" },
+        ]));
+    }
+
+    #[test]
+    fn har_entry_carries_method_status_query_and_post_body() {
+        let e = Entry {
+            method: "POST".into(), url: "https://a.test/login?next=%2Fhome".into(), status: Some(302), protocol: "h2".into(),
+            req_headers: vec![("Content-Type".into(), "application/json".into())], post_data: Some("{\"u\":1}".into()),
+            resp_headers: vec![("location".into(), "/home".into())], started: 1765400000.5, duration_ms: Some(42.0), ..Default::default()
+        };
+        let h = har_of(&[e]);
+        let x = &h["log"]["entries"][0];
+        assert_eq!(x["startedDateTime"], "2025-12-10T20:53:20.500Z");
+        assert_eq!(x["request"]["httpVersion"], "HTTP/2.0");
+        assert_eq!(x["request"]["queryString"], json!([{ "name": "next", "value": "/home" }]));
+        assert_eq!(x["request"]["postData"], json!({ "mimeType": "application/json", "text": "{\"u\":1}" }));
+        assert_eq!((x["response"]["status"].clone(), x["response"]["redirectURL"].clone()), (json!(302), json!("/home")));
+    }
+}
+
+#[cfg(test)]
+mod live {
+    use super::*;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    /// Live check against a real Chrome: `VEILO_CHROME=/path cargo test --lib -- --ignored traffic_live`.
+    #[tokio::test]
+    #[ignore]
+    async fn traffic_live_pause_edit_forward_and_read_body() {
+        let chrome = std::env::var("VEILO_CHROME").unwrap_or("/usr/bin/google-chrome".into());
+        let srv = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = srv.local_addr().unwrap().port();
+        let (seen_tx, mut seen_rx) = mpsc::unbounded_channel::<String>();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = srv.accept().await.unwrap();
+                let tx = seen_tx.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 4096];
+                    let n = s.read(&mut buf).await.unwrap_or(0);
+                    let head = String::from_utf8_lossy(&buf[..n]).to_string();
+                    let _ = tx.send(head.lines().next().unwrap_or("").to_string());
+                    let body = format!("<p>served {}</p>", head.lines().next().unwrap_or(""));
+                    let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                });
+            }
+        });
+        let udd = std::env::temp_dir().join(format!("veilo-traffic-live-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&udd);
+        let mut child = tokio::process::Command::new(chrome)
+            .args(["--headless=new", "--no-sandbox", "--remote-debugging-port=0", "--no-first-run", "about:blank"])
+            .arg(format!("--user-data-dir={}", udd.display()))
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+            .spawn().unwrap();
+        let mut ws = None;
+        for _ in 0..100 {
+            if let Ok(t) = std::fs::read_to_string(udd.join("DevToolsActivePort")) {
+                let l: Vec<&str> = t.lines().collect();
+                if l.len() >= 2 { ws = Some(format!("ws://127.0.0.1:{}{}", l[0], l[1])); break; }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let insp = attach("live", &ws.expect("DevToolsActivePort")).await.unwrap();
+        insp.set_intercept(InterceptCfg { on: true, filter: "original".into(), types: vec!["Document".into()] }).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        // As a user would: type the address into a tab that is already open.
+        insp.cdp.call(None, "Target.createTarget", json!({ "url": "about:blank" })).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        let page = {
+            let st = insp.state.lock().unwrap();
+            st.sessions.last().cloned().unwrap()
+        };
+        insp.cdp.call(Some(&page), "Page.navigate", json!({ "url": format!("http://127.0.0.1:{port}/original?x=1") })).await.ok();
+
+        let mut paused = None;
+        for _ in 0..100 {
+            if let Some(p) = insp.state.lock().unwrap().paused.first().cloned() { paused = Some(p); break; }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        if paused.is_none() {
+            let st = insp.state.lock().unwrap();
+            eprintln!("DEBUG sessions={:?} entries={:?}", st.sessions, st.entries.iter().map(|e| (&e.url, e.status, &e.rtype)).collect::<Vec<_>>());
+        }
+        let p = paused.expect("the page load should pause");
+        assert!(seen_rx.try_recv().is_err(), "nothing may reach the server while paused");
+        let mut headers = p.headers.clone();
+        headers.push(("X-Veilo".into(), "edited".into()));
+        insp.forward(p.id, Some(Edit { method: "GET".into(), url: format!("http://127.0.0.1:{port}/rewritten"), headers, post_data: None })).await.unwrap();
+        let line = tokio::time::timeout(std::time::Duration::from_secs(10), seen_rx.recv()).await.unwrap().unwrap();
+        assert_eq!(line, "GET /rewritten HTTP/1.1");
+
+        let mut done = None;
+        for _ in 0..100 {
+            let e = insp.state.lock().unwrap().entries.iter().find(|e| e.done && e.rtype == "Document").cloned();
+            if e.is_some() { done = e; break; }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let e = done.expect("the document should finish");
+        assert_eq!((e.status, e.edited), (Some(200), true));
+        let (body, b64) = insp.body(e.id).await.unwrap();
+        assert_eq!((body.as_str(), b64), ("<p>served GET /rewritten HTTP/1.1</p>", false));
+        detach("live").await;
+        let _ = child.kill().await;
+        let _ = std::fs::remove_dir_all(&udd);
+    }
+}

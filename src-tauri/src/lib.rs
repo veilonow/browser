@@ -19,6 +19,7 @@ mod profile;
 mod engine;
 mod proxy;
 mod relay;
+mod traffic;
 mod tunnel;
 mod updater;
 mod xray;
@@ -862,6 +863,88 @@ async fn launch(profile_id: String) -> Result<u32, String> {
         .map_err(|e| e.to_string())
 }
 
+// ---- Traffic inspector (beta) ----
+
+/// Opens the profile with the inspector attached, or attaches to its inspector-enabled run.
+#[tauri::command]
+async fn traffic_open(profile_id: String) -> Result<(), String> {
+    let cdp = match process::Tracker::shared().cdp(&profile_id) {
+        Some(c) => c,
+        None if is_profile_running(&profile_id) => {
+            return Err("This profile is already open without the inspector. Close its window, then open it from Traffic.".into())
+        }
+        None => launch::launch_profile(&profile_id, true, false)
+            .await
+            .map_err(|e| format!("{e:#}"))?
+            .cdp
+            .ok_or("The browser started but didn't open its inspector port. Try again.")?,
+    };
+    traffic::attach(&profile_id, &cdp.web_socket_debugger_url).await.map(|_| ()).map_err(|e| format!("{e:#}"))
+}
+
+fn inspector(profile_id: &str) -> Result<std::sync::Arc<traffic::Inspector>, String> {
+    traffic::get(profile_id).ok_or_else(|| "The inspector isn't attached to this profile. Open it from Traffic.".to_string())
+}
+
+#[tauri::command]
+async fn traffic_close(profile_id: String) {
+    traffic::detach(&profile_id).await;
+}
+
+#[tauri::command]
+fn traffic_rows(profile_id: String, since_rev: u64, generation: u64) -> Value {
+    match traffic::get(&profile_id) {
+        Some(i) => i.rows(since_rev, generation),
+        None => serde_json::json!({ "alive": false, "rows": [], "paused": [], "rev": 0, "generation": 0, "reset": false }),
+    }
+}
+
+#[tauri::command]
+fn traffic_entry(profile_id: String, id: u64) -> Result<traffic::Entry, String> {
+    inspector(&profile_id)?.entry(id).ok_or_else(|| "That request is no longer in the list.".to_string())
+}
+
+#[tauri::command]
+async fn traffic_body(profile_id: String, id: u64) -> Result<Value, String> {
+    let (body, base64) = inspector(&profile_id)?.body(id).await.map_err(|e| format!("{e:#}"))?;
+    Ok(serde_json::json!({ "body": body, "base64": base64 }))
+}
+
+#[tauri::command]
+fn traffic_clear(profile_id: String) -> Result<(), String> {
+    inspector(&profile_id)?.clear();
+    Ok(())
+}
+
+#[tauri::command]
+async fn traffic_set_intercept(profile_id: String, cfg: traffic::InterceptCfg) -> Result<(), String> {
+    inspector(&profile_id)?.set_intercept(cfg).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn traffic_forward(profile_id: String, id: u64, edit: Option<traffic::Edit>) -> Result<(), String> {
+    inspector(&profile_id)?.forward(id, edit).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn traffic_drop(profile_id: String, id: u64) -> Result<(), String> {
+    inspector(&profile_id)?.drop_request(id).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn traffic_forward_all(profile_id: String) -> Result<(), String> {
+    inspector(&profile_id)?.forward_all().await;
+    Ok(())
+}
+
+#[tauri::command]
+fn traffic_export_har(profile_id: String, path: String) -> Result<usize, String> {
+    let har = inspector(&profile_id)?.har();
+    let n = har["log"]["entries"].as_array().map(|a| a.len()).unwrap_or(0);
+    std::fs::write(&path, serde_json::to_vec_pretty(&har).map_err(|e| e.to_string())?).map_err(|e| format!("Can't save {path}: {e}"))?;
+    Ok(n)
+}
+
 // ---- Cookies ----
 
 /// True if profile has a running browser process.
@@ -1154,6 +1237,17 @@ pub fn run() {
             account_premium_fingerprints,
             runtime::engine_builds,
             firefox_builds,
+            traffic_open,
+            traffic_close,
+            traffic_rows,
+            traffic_entry,
+            traffic_body,
+            traffic_clear,
+            traffic_set_intercept,
+            traffic_forward,
+            traffic_drop,
+            traffic_forward_all,
+            traffic_export_har,
             vphone_status,
             vphone_add,
             vphone_remove,
