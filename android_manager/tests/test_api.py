@@ -290,3 +290,16 @@ def test_windows_avd_create_runtime_error_returns_400(tmp_path, monkeypatch):
 
     assert resp.status_code == 400
     assert "No Android x86_64 system image" in resp.json()["detail"]
+
+
+def test_setup_install_needs_the_licence_and_reports_parts(tmp_path, monkeypatch):
+    monkeypatch.delenv("VEILO_ANDROID_HOME", raising=False)
+    config_path = tmp_path / "android-manager.json"
+    config_path.write_text('{"runtime":"windows_avd","data_dir":"' + str(tmp_path).replace('\\', '\\\\') + '"}', encoding="utf-8")
+    client = TestClient(create_app(str(config_path)))
+
+    status = client.get("/setup").json()
+    assert {p["id"] for p in status["parts"]} == {"java", "cmdline_tools", "platform_tools", "emulator", "system_image", "scrcpy"}
+    resp = client.post("/setup/install", json={"accept_licence": False})
+    assert resp.status_code == 400
+    assert "licence" in resp.json()["detail"]

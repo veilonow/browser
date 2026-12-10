@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from dataclasses import asdict
@@ -16,6 +17,7 @@ from android_manager.docker_service import DockerService
 from android_manager.models import AndroidInstanceCreate
 from android_manager.ports import allocate_adb_port
 from android_manager.scrcpy_service import ScrcpyService
+from android_manager.setup_service import SetupService
 from android_manager.storage import AndroidStore
 from android_manager.validator import validate_host
 
@@ -28,6 +30,10 @@ class InstanceCreateRequest(BaseModel):
 
 class ApkInstallRequest(BaseModel):
     apk_path: str
+
+
+class SetupInstallRequest(BaseModel):
+    accept_licence: bool = False
 
 
 class SetProxyRequest(BaseModel):
@@ -103,6 +109,35 @@ def _friendly_avd_name(avd_name: str) -> str:
 
 def create_app(config_path: str | None = None) -> FastAPI:
     app = FastAPI(title="Veilo Android Manager", version="0.1.0")
+    boot = _cfg(config_path)
+    tools = Path(boot.data_dir) / "tools"
+    os.environ["VEILO_ANDROID_HOME"] = str(tools)
+    setup = SetupService(tools, boot.avd_system_image)
+    setup.use_installed_sdk()
+
+    @app.get("/setup")
+    def setup_status() -> dict[str, object]:
+        return setup.status()
+
+    @app.post("/setup/install")
+    def setup_install(body: SetupInstallRequest) -> dict[str, object]:
+        try:
+            setup.start(body.accept_licence)
+        except RuntimeError as err:
+            raise HTTPException(status_code=400, detail=str(err)) from err
+        return setup.status()
+
+    @app.post("/setup/accel-check")
+    def setup_accel_check() -> dict[str, object]:
+        return setup.check_acceleration()
+
+    @app.post("/setup/enable-hypervisor")
+    def setup_enable_hypervisor() -> dict[str, object]:
+        try:
+            setup.enable_hypervisor()
+        except RuntimeError as err:
+            raise HTTPException(status_code=400, detail=str(err)) from err
+        return {"ok": True}
 
     @app.get("/health")
     def health() -> dict[str, object]:

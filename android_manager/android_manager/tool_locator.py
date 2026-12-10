@@ -14,8 +14,17 @@ ANDROID_TOOL_RELATIVE_PATHS = {
 }
 
 
+def veilo_tools_dir() -> Path | None:
+    """Folder where Veilo's one-click Android setup installs jre/, sdk/ and scrcpy/."""
+    value = os.getenv("VEILO_ANDROID_HOME")
+    return Path(value) if value else None
+
+
 def android_sdk_roots() -> list[Path]:
     roots: list[Path] = []
+    tools = veilo_tools_dir()
+    if tools:
+        roots.append(tools / "sdk")
     for env_name in ("ANDROID_SDK_ROOT", "ANDROID_HOME"):
         value = os.getenv(env_name)
         if value:
@@ -45,6 +54,11 @@ def find_android_tool(name: str) -> str | None:
             if path.exists():
                 return str(path)
     if name == "scrcpy":
+        tools = veilo_tools_dir()
+        if tools:
+            for exe in ("scrcpy.exe", "scrcpy"):
+                if (tools / "scrcpy" / exe).exists():
+                    return str(tools / "scrcpy" / exe)
         home = Path.home()
         winget_root = home / "AppData" / "Local" / "Microsoft" / "WinGet" / "Packages"
         if winget_root.exists():
@@ -63,6 +77,9 @@ def find_java_home() -> str | None:
     if value and (Path(value) / "bin" / "java.exe").exists():
         return value
     roots: list[Path] = []
+    tools = veilo_tools_dir()
+    if tools:
+        roots.append(tools / "jre")
     program_files = os.getenv("ProgramFiles")
     if program_files:
         roots.append(Path(program_files) / "Android" / "Android Studio" / "jbr")

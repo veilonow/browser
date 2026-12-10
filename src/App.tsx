@@ -2518,6 +2518,120 @@ function AndroidTemplatesView({ onOpenAndroid }: { onOpenAndroid: () => void }) 
   );
 }
 
+type AndroidSetupStatus = {
+  ready: boolean;
+  parts: { id: string; label: string; ok: boolean }[];
+  job: { running: boolean; step: string; percent: number; error: string | null; done: boolean };
+  licence_url: string;
+  accel: { ok: boolean; detail: string } | null;
+  download_gb: number;
+};
+
+/** One-click install of the emulator, Java, SDK tools and scrcpy, then a speed (virtualization) check. */
+function AndroidSetupPanel({ online, onStart, busy, onReady }: { online: boolean; onStart: () => void; busy: boolean; onReady: () => void }) {
+  const [st, setSt] = useState<AndroidSetupStatus | null>(null);
+  const [accept, setAccept] = useState(false);
+  const [hyperAsked, setHyperAsked] = useState(false);
+  const wasRunning = useRef(false);
+  useEffect(() => {
+    if (!online) { setSt(null); return; }
+    let stop = false;
+    const tick = () => invoke<AndroidSetupStatus>("android_get", { path: "/setup" }).then((v) => {
+      if (stop) return;
+      setSt(v);
+      if (wasRunning.current && !v.job.running && v.job.done) {
+        toast.ok("Android is installed");
+        invoke("android_post", { path: "/setup/accel-check", body: {} }).then(() => tick()).catch(() => {});
+        onReady();
+      }
+      wasRunning.current = v.job.running;
+    }).catch(() => {});
+    tick();
+    const t = window.setInterval(tick, 1500);
+    return () => { stop = true; window.clearInterval(t); };
+  }, [online]);
+
+  if (!online) {
+    return (
+      <div className="card android-setup">
+        <h3>Android on this PC</h3>
+        <p className="muted small">Start the Android Manager to check what this PC needs.</p>
+        <button className="btn-primary btn-sm" onClick={onStart} disabled={busy}><IconPhone /> Start manager</button>
+      </div>
+    );
+  }
+  if (!st) return null;
+  const install = async () => {
+    try { setSt(await invoke<AndroidSetupStatus>("android_post", { path: "/setup/install", body: { accept_licence: accept } })); }
+    catch (e) { toast.err(String(e)); }
+  };
+  const checkSpeed = async () => {
+    try { await invoke("android_post", { path: "/setup/accel-check", body: {} }); setSt(await invoke<AndroidSetupStatus>("android_get", { path: "/setup" })); }
+    catch (e) { toast.err(String(e)); }
+  };
+  const enableHyper = async () => {
+    try { await invoke("android_post", { path: "/setup/enable-hypervisor", body: {} }); setHyperAsked(true); }
+    catch (e) { toast.err(String(e)); }
+  };
+
+  if (st.ready && !st.job.running) {
+    return (
+      <div className={`card android-setup ${st.accel && !st.accel.ok ? "warn" : ""}`}>
+        <div className="android-setup-row">
+          <span className="pill-ok">Android tools installed</span>
+          {!st.accel && <button className="btn-ghost btn-sm" onClick={checkSpeed}>Check speed support</button>}
+          {st.accel?.ok && <span className="muted small">Fast mode (virtualization) is on.</span>}
+        </div>
+        {st.accel && !st.accel.ok && (
+          <div className="android-setup-accel">
+            <p className="small" style={{ margin: 0 }}>
+              <b>Phones will be very slow:</b> Windows Hypervisor Platform is off. Turn it on (Windows asks for permission), then restart your PC.
+            </p>
+            <p className="muted small mono" style={{ margin: 0 }}>{st.accel.detail}</p>
+            {hyperAsked
+              ? <p className="small" style={{ margin: 0 }}>If you approved the Windows prompt, restart your PC, then click Check again.</p>
+              : <button className="btn-primary btn-sm" onClick={enableHyper}>Turn on Windows Hypervisor Platform</button>}
+            <button className="btn-ghost btn-sm" onClick={checkSpeed}>Check again</button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="card android-setup">
+      <h3>Set up Android on this PC</h3>
+      <p className="muted small">
+        Veilo runs Android phones with Google's official Android Emulator. One click downloads it and everything it needs
+        into Veilo's own folder (about {st.download_gb} GB). No Android Studio needed.
+      </p>
+      <ul className="android-setup-parts">
+        {st.parts.map((p) => <li key={p.id} className={p.ok ? "ok" : ""}>{p.ok ? "✓" : "○"} {p.label}</li>)}
+      </ul>
+      {st.job.running ? (
+        <div className="android-setup-progress">
+          <UsageBar share={st.job.percent / 100} left={st.job.step} right={`${st.job.percent}%`} />
+          <p className="muted small" style={{ margin: 0 }}>You can keep using Veilo Browser while this runs.</p>
+        </div>
+      ) : (
+        <>
+          {st.job.error && <p className="small" style={{ color: "var(--err)", margin: 0 }}>Install stopped: {st.job.error}</p>}
+          <label className="row-inline android-setup-licence">
+            <input type="checkbox" checked={accept} onChange={(e) => setAccept(e.target.checked)} />
+            <span>
+              I accept Google's{" "}
+              <a href="#" onClick={(e) => { e.preventDefault(); openUrl(st.licence_url).catch(() => {}); }}>Android SDK License Agreement</a>
+            </span>
+          </label>
+          <button className="btn-primary btn-sm" disabled={!accept} onClick={install}>
+            {st.job.error ? "Try again" : `Download and install (${st.download_gb} GB)`}
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
+
 function AndroidView() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<AndroidManagerStatus | null>(null);
@@ -2595,6 +2709,8 @@ function AndroidView() {
 
   const startManagerAndMaybeCreateDefault = () => run("Android Manager started", async () => {
     await invoke("android_start");
+    const setup = await invoke<AndroidSetupStatus>("android_get", { path: "/setup" }).catch(() => null);
+    if (setup && !setup.ready) return;
     const list = await invoke<AndroidInstance[]>("android_get", { path: "/instances" }).catch(() => []);
     const autoCreate = settings?.android_auto_create_default_instance ?? true;
     if (autoCreate && list.length === 0) {
@@ -2686,7 +2802,9 @@ function AndroidView() {
         </div>
       </div>
 
-      {validation && !validation.ok && (
+      <AndroidSetupPanel online={managerOnline} onStart={startManagerAndMaybeCreateDefault} busy={busy} onReady={() => refresh()} />
+
+      {validation && !validation.ok && activeAndroidRuntime !== "windows_avd" && (
         <div className="hint-list android-checks">
           {validation.checks.map((check) => (
             <span key={check.name} className={check.ok ? "ok" : "warn"}>{check.name}: {check.ok ? "ok" : check.detail}</span>

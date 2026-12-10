@@ -33,6 +33,22 @@ jobs:
           key: win-cargo-${{ hashFiles('src-tauri/Cargo.lock') }}
           restore-keys: win-cargo-
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # The Android Manager ships as its own exe (Tauri externalBin), so customers need no Python.
+      - name: Test and bundle the Android Manager
+        shell: bash
+        working-directory: android_manager
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install ".[dev]" pyinstaller
+          python -m pytest -q
+          pyinstaller --onefile --name android-manager --collect-submodules uvicorn --paths . pyinstaller_entry.py
+          mkdir -p ../src-tauri/binaries
+          cp dist/android-manager.exe ../src-tauri/binaries/android-manager-x86_64-pc-windows-msvc.exe
+
       - run: npm ci
       - run: npm test
       - run: cargo test --lib
@@ -43,7 +59,7 @@ jobs:
         shell: bash
         run: |
           rm -rf src-tauri/target/release/bundle
-          npx tauri build --bundles msi
+          npx tauri build --bundles msi --config '{"bundle":{"externalBin":["binaries/android-manager"]}}'
 
       - uses: actions/upload-artifact@v4
         with:

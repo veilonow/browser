@@ -78,7 +78,8 @@ async fn ensure_manager_running(s: &settings::Settings) -> Result<(), String> {
     }
     let child = spawn_sidecar(write_config(s)?).await?;
     *guard = Some(child);
-    for _ in 0..40 {
+    // The bundled manager unpacks itself on first start, which antivirus scans can slow down.
+    for _ in 0..150 {
         if manager_health_ok(s).await {
             return Ok(());
         }
@@ -93,19 +94,22 @@ async fn ensure_manager_running(s: &settings::Settings) -> Result<(), String> {
     ))
 }
 
-fn service_workdir() -> PathBuf {
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let bundled = dir.join("android_manager");
-            if bundled.exists() {
-                return bundled;
-            }
+/// Source folder for running the manager with Python in development; None in installed builds.
+fn service_workdir() -> Option<PathBuf> {
+    let dev = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent()?.join("android_manager");
+    dev.join("android_manager").is_dir().then_some(dev)
+}
+
+/// The manager executable the installer puts next to the app (Tauri externalBin).
+fn bundled_manager() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("ANDROID_MANAGER_BIN") {
+        if !p.trim().is_empty() {
+            return Some(PathBuf::from(p));
         }
     }
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .map(|p| p.join("android_manager"))
-        .unwrap_or_else(|| PathBuf::from("android_manager"))
+    let dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
+    let exe = dir.join(if cfg!(windows) { "android-manager.exe" } else { "android-manager" });
+    exe.is_file().then_some(exe)
 }
 
 fn write_config(s: &settings::Settings) -> Result<PathBuf, String> {
@@ -131,36 +135,47 @@ fn write_config(s: &settings::Settings) -> Result<PathBuf, String> {
 }
 
 async fn spawn_sidecar(config_path: PathBuf) -> Result<Child, String> {
-    let workdir = service_workdir();
-    let mut attempts: Vec<(String, Vec<String>)> = Vec::new();
-    if let Ok(python) = std::env::var("ANDROID_MANAGER_PYTHON") {
-        if !python.trim().is_empty() {
-            attempts.push((python, Vec::new()));
+    // (program, args before "serve", working dir, show a console window)
+    let mut attempts: Vec<(String, Vec<String>, Option<PathBuf>, bool)> = Vec::new();
+    if let Some(exe) = bundled_manager() {
+        attempts.push((exe.display().to_string(), Vec::new(), None, false));
+    }
+    if let Some(workdir) = service_workdir() {
+        let module = vec!["-m".to_string(), "android_manager".to_string()];
+        if let Ok(python) = std::env::var("ANDROID_MANAGER_PYTHON") {
+            if !python.trim().is_empty() {
+                attempts.push((python, module.clone(), Some(workdir.clone()), true));
+            }
+        }
+        for (prog, pre) in [("python", vec![]), ("py", vec!["-3.11"]), ("py", vec!["-3"]), ("python3", vec![])] {
+            let mut args: Vec<String> = pre.into_iter().map(String::from).collect();
+            args.extend(module.clone());
+            attempts.push((prog.to_string(), args, Some(workdir.clone()), true));
         }
     }
-    attempts.extend([
-        ("python".to_string(), Vec::new()),
-        ("py".to_string(), vec!["-3.11".to_string()]),
-        ("py".to_string(), vec!["-3".to_string()]),
-        ("python3".to_string(), Vec::new()),
-    ]);
+    if attempts.is_empty() {
+        return Err("The Android Manager is missing from this installation. Reinstall Veilo Browser from veilonow.io.".into());
+    }
 
     let mut last_error = String::new();
-    for (program, prefix_args) in attempts {
+    for (program, prefix_args, workdir, console) in attempts {
         let mut cmd = Command::new(&program);
         cmd.args(prefix_args)
-            .arg("-m")
-            .arg("android_manager")
             .arg("serve")
             .arg("--config")
             .arg(&config_path)
-            .current_dir(&workdir)
             .env("PYTHONUNBUFFERED", "1")
             .kill_on_drop(false);
+        if let Some(dir) = &workdir {
+            cmd.current_dir(dir);
+        }
         #[cfg(target_os = "windows")]
         {
-            cmd.creation_flags(0x00000010);
+            // CREATE_NEW_CONSOLE for the dev Python run, CREATE_NO_WINDOW for the bundled one.
+            cmd.creation_flags(if console { 0x00000010 } else { 0x08000000 });
         }
+        #[cfg(not(target_os = "windows"))]
+        let _ = console;
 
         match cmd.spawn() {
             Ok(mut child) => {
@@ -173,9 +188,7 @@ async fn spawn_sidecar(config_path: PathBuf) -> Result<Child, String> {
             Err(err) => last_error = format!("{program}: {err}"),
         }
     }
-    Err(format!(
-        "failed to start Android Manager sidecar ({last_error})"
-    ))
+    Err(format!("failed to start Android Manager ({last_error})"))
 }
 
 #[tauri::command]

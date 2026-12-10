@@ -55,3 +55,6 @@ android_manager/data/
 
 # ===== MCP server local install (downloaded by the user post-install) =====
 mcp/node_modules/
+
+# Built in CI (Android Manager exe for Tauri externalBin)
+src-tauri/binaries/

@@ -18,6 +18,12 @@ used when you expect a real Android screen.
 
 ## Windows AVD Setup
 
+Customers don't do any of this by hand: the Android page in Veilo Browser has a
+one-click "Set up Android" (`POST /setup/install`) that downloads Temurin 17, the
+Android SDK command-line tools, platform-tools, the emulator, the system image and
+scrcpy into `<data_dir>/tools`, each checked against its published SHA-256. The
+manual steps below are for developers who already use Android Studio.
+
 Install Android Studio, then use SDK Manager to install:
 
 - Android SDK Platform Tools
