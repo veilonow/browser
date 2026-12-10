@@ -3985,6 +3985,8 @@ type AccountStatus = {
 };
 
 const SIGNUP_URL = "https://veilonow.io/signup.php?plan=br-pro";
+/** Fired after a sign-out or refresh elsewhere, so the sign-in gate re-checks at once. */
+const ACCOUNT_CHANGED = "veilo-account-changed";
 
 /** Blocks the app until this computer holds a valid Veilo Browser license. */
 function AccountGate({ children }: { children: ReactNode }) {
@@ -3999,7 +4001,8 @@ function AccountGate({ children }: { children: ReactNode }) {
     check();
     // The backend refreshes the license in the background; pick up its result.
     const t = window.setInterval(check, 60_000);
-    return () => window.clearInterval(t);
+    window.addEventListener(ACCOUNT_CHANGED, check);
+    return () => { window.clearInterval(t); window.removeEventListener(ACCOUNT_CHANGED, check); };
   }, []);
 
   const run = async (cmd: string, args?: Record<string, unknown>) => {
@@ -4108,7 +4111,7 @@ function AccountCard() {
   const [profiles, setProfiles] = useState<number | null>(null);
   useEffect(() => { invoke<ProfileMeta[]>("profile_list").then((l) => setProfiles(l.length)).catch(() => {}); }, []);
   const loadOverview = () =>
-    invoke<Overview>("account_overview").then((o) => { setOv(o); setOvErr(null); }).catch((e) => setOvErr(String(e)));
+    invoke<Overview>("account_overview").then((o) => { setOv(o); setOvErr(null); return true; }).catch((e) => { setOvErr(String(e)); return false; });
   useEffect(() => {
     invoke<AccountStatus>("account_status").then((s) => { setSt(s); if (s.signed_in) loadOverview(); }).catch(() => {});
   }, []);
@@ -4117,8 +4120,9 @@ function AccountCard() {
     try {
       const s = await invoke<AccountStatus>(cmd);
       setSt(s);
-      if (cmd === "account_logout") { setOv(null); toast.ok("Signed out"); }
-      else { await loadOverview(); toast.ok("Account refreshed"); }
+      window.dispatchEvent(new Event(ACCOUNT_CHANGED));
+      if (cmd === "account_logout" || !s.valid) { setOv(null); if (cmd === "account_logout") toast.ok("Signed out"); return; }
+      if (await loadOverview()) toast.ok("Account refreshed");
     } catch (e) {
       toast.err(String(e));
     } finally {
