@@ -40,6 +40,10 @@ cd android_manager && pytest     # Android manager sidecar
   - `traffic.rs` is the Traffic (beta) inspector: CDP Network logging per tab and Fetch
     interception on the browser session (catches a new tab's first request). Live check:
     `cargo test --lib -- --ignored traffic_live` (needs Chrome; `VEILO_CHROME` overrides the path).
+  - `mitm.rs` inspects every app on an Android phone: Veilo's own CA (key in
+    `<config>/inspector`), a transparent proxy for the phone's redirected TCP 443/80
+    (SNI picks the host), pinned apps passed through. The phone side (adb root, CA on a
+    tmpfs, iptables) is `android_manager/inspect_service.py`.
   - `api.rs` is the local HTTP API, `127.0.0.1:40325`, JWT.
   - `profile.rs`, `proxy.rs`, `cookies.rs`, `store.rs` (config dir `veilo-browser`).
 - `src/App.tsx`: the whole UI.

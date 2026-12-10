@@ -425,6 +425,81 @@ pub async fn android_clear_proxy(instance_id: String) -> Result<Value, String> {
     Ok(value)
 }
 
+// ---- Traffic (beta): inspect every app on a phone ----
+
+static PHONE_INSPECTORS: OnceLock<Mutex<std::collections::HashMap<String, crate::mitm::Listeners>>> = OnceLock::new();
+
+fn phone_inspectors() -> &'static Mutex<std::collections::HashMap<String, crate::mitm::Listeners>> {
+    PHONE_INSPECTORS.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Key the Traffic page uses for a phone.
+pub fn inspect_key(instance_id: &str) -> String {
+    format!("android:{instance_id}")
+}
+
+/// The proxy the phone uses now, as plain HTTP host:port the inspector can forward through.
+async fn phone_upstream(instance_id: &str) -> Result<Option<String>, String> {
+    if let Some(front) = phone_proxies().lock().await.get(instance_id) {
+        return Ok(Some(front.addr.to_string()));
+    }
+    let (list, status) = android_request_json("GET", "/instances", None).await?;
+    let inst = list
+        .as_array()
+        .and_then(|a| a.iter().find(|i| i.get("id").and_then(|v| v.as_str()) == Some(instance_id)))
+        .filter(|_| status.is_success())
+        .ok_or_else(|| "That phone no longer exists.".to_string())?;
+    match inst.get("proxy_id").and_then(|v| v.as_str()) {
+        None | Some("") => Ok(None),
+        Some(p) if p.starts_with("saved:") => Err(
+            "This phone's saved proxy isn't running in this app session. Pick its proxy again on the Android page, then start inspecting.".into(),
+        ),
+        Some(p) => Ok(Some(p.replace("localhost", "127.0.0.1"))),
+    }
+}
+
+/// Starts the inspector, trusts its CA on the phone and sends the phone's web traffic to it.
+#[tauri::command]
+pub async fn android_inspect_start(instance_id: String) -> Result<Value, String> {
+    let key = inspect_key(&instance_id);
+    if crate::traffic::get(&key).is_some() {
+        return Ok(serde_json::json!({ "ok": true, "already": true }));
+    }
+    let dir = crate::store::config_root().map_err(|e| e.to_string())?.join("inspector");
+    let ca = std::sync::Arc::new(crate::mitm::Ca::load_or_create(&dir).map_err(|e| format!("{e:#}"))?);
+    let cert_name = ca.android_file_name().map_err(|e| format!("{e:#}"))?;
+    let upstream = phone_upstream(&instance_id).await?;
+    let mitm = std::sync::Arc::new(crate::mitm::Mitm::new(ca.clone(), upstream).map_err(|e| format!("{e:#}"))?);
+    let insp = crate::traffic::Inspector::new_mitm(mitm.clone());
+    let ls = mitm.listen(insp.clone()).await.map_err(|e| format!("{e:#}"))?;
+    let body = serde_json::json!({
+        "cert_pem": ca.cert_pem, "cert_name": cert_name,
+        "port_https": ls.https.port(), "port_http": ls.http.port(),
+    });
+    let (value, status) = android_request_json("POST", &format!("/instances/{instance_id}/inspect/start"), Some(body)).await?;
+    if !status.is_success() {
+        return Err(value.get("detail").and_then(|d| d.as_str()).unwrap_or("The phone didn't accept the inspector").to_string());
+    }
+    crate::traffic::register(&key, insp);
+    phone_inspectors().lock().await.insert(key, ls);
+    Ok(value)
+}
+
+/// Removes the redirect from the phone and restores its proxy. The CA stays trusted until the
+/// phone restarts.
+#[tauri::command]
+pub async fn android_inspect_stop(instance_id: String) -> Result<(), String> {
+    let key = inspect_key(&instance_id);
+    crate::traffic::detach(&key).await;
+    let res = android_request_json("POST", &format!("/instances/{instance_id}/inspect/stop"), Some(serde_json::json!({}))).await;
+    phone_inspectors().lock().await.remove(&key);
+    let (value, status) = res?;
+    if !status.is_success() {
+        return Err(value.get("detail").and_then(|d| d.as_str()).unwrap_or("Couldn't undo the redirect on the phone").to_string());
+    }
+    Ok(())
+}
+
 /// Which phones have a live saved-proxy front in this app session.
 #[tauri::command]
 pub async fn android_proxy_fronts() -> Vec<String> {

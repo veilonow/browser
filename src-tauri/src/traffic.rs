@@ -66,9 +66,9 @@ pub struct Entry {
     pub id: u64,
     pub rev: u64,
     #[serde(skip)]
-    session: String,
+    pub(crate) session: String,
     #[serde(skip)]
-    request_id: String,
+    pub(crate) request_id: String,
     pub method: String,
     pub url: String,
     pub rtype: String,
@@ -84,11 +84,14 @@ pub struct Entry {
     /// Wall-clock start, seconds since 1970.
     pub started: f64,
     #[serde(skip)]
-    started_mono: f64,
+    pub(crate) started_mono: f64,
     pub duration_ms: Option<f64>,
     pub failed: Option<String>,
     pub edited: bool,
     pub done: bool,
+    /// Response body kept by the phone proxy (Chrome keeps its own).
+    #[serde(skip)]
+    pub(crate) resp_body: Option<Vec<u8>>,
 }
 
 /// Row for the list: everything except headers and bodies.
@@ -178,12 +181,15 @@ impl State {
 }
 
 pub struct Inspector {
-    cdp: Cdp,
+    /// Browser profiles: Chrome's own debugging connection.
+    cdp: Option<Cdp>,
+    /// Android phones: Veilo's interception proxy.
+    mitm: Option<Arc<crate::mitm::Mitm>>,
     state: Mutex<State>,
     alive: AtomicBool,
 }
 
-static INSPECTORS: LazyLock<Mutex<HashMap<String, Arc<Inspector>>>> = LazyLock::new(Default::default);
+pub(crate) static INSPECTORS: LazyLock<Mutex<HashMap<String, Arc<Inspector>>>> = LazyLock::new(Default::default);
 
 pub fn get(profile_id: &str) -> Option<Arc<Inspector>> {
     INSPECTORS.lock().unwrap().get(profile_id).cloned().filter(|i| i.alive.load(Ordering::Relaxed))
@@ -216,6 +222,10 @@ pub fn patterns(cfg: &InterceptCfg) -> Value {
 }
 
 impl Inspector {
+    fn cdp(&self) -> Result<&Cdp> {
+        self.cdp.as_ref().ok_or_else(|| anyhow!("not a browser inspector"))
+    }
+
     /// Apply one CDP event to the captured traffic; returns follow-up work for new sessions.
     fn on_event(&self, msg: &Value) -> Option<(String, String, bool)> {
         let method = msg.get("method")?.as_str()?;
@@ -366,17 +376,17 @@ impl Inspector {
     /// Network on, child frames and workers attached, then resume. Fetch runs browser-wide.
     async fn setup_session(self: &Arc<Self>, sid: String, kind: String, waiting: bool) {
         let s = Some(sid.as_str());
+        let Ok(cdp) = self.cdp() else { return };
         if kind != "tab" {
-            let _ = self.cdp.call(s, "Network.enable", json!({ "maxPostDataSize": 65536 })).await;
+            let _ = cdp.call(s, "Network.enable", json!({ "maxPostDataSize": 65536 })).await;
         }
         if matches!(kind.as_str(), "tab" | "page" | "iframe") {
-            let _ = self
-                .cdp
+            let _ = cdp
                 .call(s, "Target.setAutoAttach", json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true }))
                 .await;
         }
         if waiting {
-            let _ = self.cdp.call(s, "Runtime.runIfWaitingForDebugger", json!({})).await;
+            let _ = cdp.call(s, "Runtime.runIfWaitingForDebugger", json!({})).await;
         }
     }
 
@@ -427,9 +437,27 @@ impl Inspector {
 
     pub async fn body(&self, id: u64) -> Result<(String, bool)> {
         let e = self.entry(id).ok_or_else(|| anyhow!("That request is no longer in the list."))?;
+        if self.mitm.is_some() {
+            let b = self
+                .state
+                .lock()
+                .unwrap()
+                .entries
+                .iter()
+                .find(|x| x.id == id)
+                .and_then(|x| x.resp_body.clone())
+                .ok_or_else(|| anyhow!("The response hasn't finished yet, or had no body."))?;
+            return Ok(match String::from_utf8(b) {
+                Ok(t) => (t, false),
+                Err(e) => {
+                    use base64::Engine;
+                    (base64::engine::general_purpose::STANDARD.encode(e.into_bytes()), true)
+                }
+            });
+        }
         anyhow::ensure!(!e.session.is_empty(), "This tab opened before the inspector could read it, so its response wasn't captured. Reload the page to see it.");
         let r = self
-            .cdp
+            .cdp()?
             .call(Some(&e.session), "Network.getResponseBody", json!({ "requestId": e.request_id }))
             .await
             .context("Chrome no longer has this response body (the page may have moved on)")?;
@@ -438,12 +466,18 @@ impl Inspector {
 
     pub async fn set_intercept(&self, cfg: InterceptCfg) -> Result<()> {
         self.state.lock().unwrap().intercept = cfg.clone();
+        if self.mitm.is_some() {
+            if !cfg.on {
+                self.forward_all().await;
+            }
+            return Ok(());
+        }
         // On the browser session, so a new tab's or pop-up's first request is caught too.
         if cfg.on && !cfg.types.is_empty() {
-            self.cdp.call(None, "Fetch.enable", json!({ "patterns": patterns(&cfg) })).await?;
+            self.cdp()?.call(None, "Fetch.enable", json!({ "patterns": patterns(&cfg) })).await?;
         } else {
             self.forward_all().await;
-            self.cdp.call(None, "Fetch.disable", json!({})).await?;
+            self.cdp()?.call(None, "Fetch.disable", json!({})).await?;
         }
         Ok(())
     }
@@ -457,6 +491,11 @@ impl Inspector {
     /// Send a paused request on, with the user's edits if any.
     pub async fn forward(&self, id: u64, edit: Option<Edit>) -> Result<()> {
         let p = self.take_paused(id)?;
+        if let Some(m) = &self.mitm {
+            let tx = m.waiters.lock().unwrap().remove(&id).ok_or_else(|| anyhow!("That request was already sent on."))?;
+            let _ = tx.send(crate::mitm::Decision::Forward(edit));
+            return Ok(());
+        }
         let mut params = json!({ "requestId": p.fetch_id });
         if let Some(e) = edit {
             let changed = e.method != p.method || e.url != p.url || e.headers != p.headers || e.post_data != p.post_data;
@@ -481,13 +520,19 @@ impl Inspector {
                 }
             }
         }
-        self.cdp.call(session_of(&p.session), "Fetch.continueRequest", params).await?;
+        self.cdp()?.call(session_of(&p.session), "Fetch.continueRequest", params).await?;
         Ok(())
     }
 
     pub async fn drop_request(&self, id: u64) -> Result<()> {
         let p = self.take_paused(id)?;
-        self.cdp
+        if let Some(m) = &self.mitm {
+            if let Some(tx) = m.waiters.lock().unwrap().remove(&id) {
+                let _ = tx.send(crate::mitm::Decision::Drop);
+            }
+            return Ok(());
+        }
+        self.cdp()?
             .call(session_of(&p.session), "Fetch.failRequest", json!({ "requestId": p.fetch_id, "errorReason": "BlockedByClient" }))
             .await?;
         Ok(())
@@ -495,9 +540,134 @@ impl Inspector {
 
     pub async fn forward_all(&self) {
         let all: Vec<Paused> = std::mem::take(&mut self.state.lock().unwrap().paused);
-        for p in all {
-            let _ = self.cdp.call(session_of(&p.session), "Fetch.continueRequest", json!({ "requestId": p.fetch_id })).await;
+        if let Some(m) = &self.mitm {
+            for p in all {
+                if let Some(tx) = m.waiters.lock().unwrap().remove(&p.id) {
+                    let _ = tx.send(crate::mitm::Decision::Forward(None));
+                }
+            }
+            return;
         }
+        let Ok(cdp) = self.cdp() else { return };
+        for p in all {
+            let _ = cdp.call(session_of(&p.session), "Fetch.continueRequest", json!({ "requestId": p.fetch_id })).await;
+        }
+    }
+
+    // ---- recording for the phone proxy ----
+
+    pub fn new_mitm(mitm: Arc<crate::mitm::Mitm>) -> Arc<Inspector> {
+        Arc::new(Inspector {
+            cdp: None,
+            mitm: Some(mitm),
+            state: Mutex::new(State::default()),
+            alive: AtomicBool::new(true),
+        })
+    }
+
+    pub fn record_request(&self, method: &str, url: &str, rtype: &str, headers: Headers, post: Option<String>) -> u64 {
+        let mut st = self.state.lock().unwrap();
+        let rid = format!("m{}", st.next_id + 1);
+        let mut e = crate::mitm::entry_for(method, url, rtype, headers, post);
+        e.request_id = rid;
+        st.push(e);
+        st.next_id
+    }
+
+    fn with_entry(&self, id: u64, f: impl FnOnce(&mut Entry)) {
+        let mut st = self.state.lock().unwrap();
+        let rev = st.bump();
+        if let Some(e) = st.entries.iter_mut().rev().find(|e| e.id == id) {
+            e.rev = rev;
+            f(e);
+        }
+    }
+
+    pub fn record_response(&self, id: u64, status: u16, text: &str, mime: &str, headers: Headers) {
+        self.with_entry(id, |e| {
+            e.status = Some(status);
+            e.status_text = text.to_string();
+            e.mime = mime.to_string();
+            e.resp_headers = headers;
+            e.rtype = kind_of(mime, &e.rtype);
+        });
+    }
+
+    pub fn record_body(&self, id: u64, body: Vec<u8>, total: u64) {
+        let now = now_secs();
+        self.with_entry(id, |e| {
+            e.resp_body = Some(body);
+            e.size = Some(total as f64);
+            e.duration_ms = Some((now - e.started) * 1000.0);
+            e.done = true;
+        });
+    }
+
+    pub fn record_done(&self, id: u64, status: Option<u16>, failed: Option<String>, bytes: u64) {
+        let now = now_secs();
+        self.with_entry(id, |e| {
+            if status.is_some() {
+                e.status = status;
+            }
+            e.failed = failed;
+            e.size = Some(bytes as f64);
+            e.duration_ms = Some((now - e.started) * 1000.0);
+            e.done = true;
+        });
+    }
+
+    pub fn record_open(&self, url: &str, method: &str, rtype: &str) -> u64 {
+        self.record_request(method, url, rtype, vec![], None)
+    }
+
+    pub fn record_note(&self, url: &str, method: &str, rtype: &str, failed: &str) {
+        let id = self.record_open(url, method, rtype);
+        self.record_done(id, None, Some(failed.to_string()), 0);
+    }
+
+    pub fn mark_edited(&self, id: u64, e: &Edit) {
+        let (m, u, h, p) = (e.method.clone(), e.url.clone(), e.headers.clone(), e.post_data.clone());
+        self.with_entry(id, |en| {
+            en.edited = true;
+            (en.method, en.url, en.req_headers, en.post_data) = (m, u, h, p);
+        });
+    }
+
+    /// Pauses a phone request when Intercept is on and its URL matches the filter.
+    pub fn pause_if_wanted(&self, id: u64, method: &str, url: &str, headers: &Headers, post: &Option<String>) -> Option<oneshot::Receiver<crate::mitm::Decision>> {
+        let m = self.mitm.as_ref()?;
+        let mut st = self.state.lock().unwrap();
+        let f = st.intercept.filter.trim().to_ascii_lowercase();
+        if !st.intercept.on || (!f.is_empty() && !url.to_ascii_lowercase().contains(&f)) {
+            return None;
+        }
+        let rtype = st.entries.iter().rev().find(|e| e.id == id).map(|e| e.rtype.clone()).unwrap_or_default();
+        st.next_id += 1;
+        let pid = st.next_id;
+        st.paused.push(Paused {
+            id: pid,
+            session: String::new(),
+            fetch_id: String::new(),
+            network_id: String::new(),
+            method: method.to_string(),
+            url: url.to_string(),
+            rtype,
+            headers: headers.clone(),
+            post_data: post.clone(),
+        });
+        let (tx, rx) = oneshot::channel();
+        m.waiters.lock().unwrap().insert(pid, tx);
+        Some(rx)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn state_entries(&self) -> Vec<Entry> {
+        self.state.lock().unwrap().entries.clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn paused_list(&self) -> Vec<Paused> {
+        self.state.lock().unwrap().paused.clone()
     }
 
     pub fn har(&self) -> Value {
@@ -522,7 +692,8 @@ pub async fn attach(profile_id: &str, ws_url: &str) -> Result<Arc<Inspector>> {
     let (mut sink, mut stream) = ws.split();
     let (tx, mut rx) = mpsc::unbounded_channel::<String>();
     let insp = Arc::new(Inspector {
-        cdp: Cdp { out: tx, next: AtomicU64::new(1), waiting: Mutex::new(HashMap::new()) },
+        cdp: Some(Cdp { out: tx, next: AtomicU64::new(1), waiting: Mutex::new(HashMap::new()) }),
+        mitm: None,
         state: Mutex::new(State { intercept: InterceptCfg { types: vec!["Document".into(), "XHR".into(), "Fetch".into()], ..Default::default() }, ..Default::default() }),
         alive: AtomicBool::new(true),
     });
@@ -539,32 +710,69 @@ pub async fn attach(profile_id: &str, ws_url: &str) -> Result<Arc<Inspector>> {
             let Message::Text(t) = m else { continue };
             let Ok(v) = serde_json::from_str::<Value>(&t) else { continue };
             if v.get("id").is_some() {
-                reader.cdp.resolve(&v);
+                if let Some(c) = &reader.cdp {
+                    c.resolve(&v);
+                }
             } else if let Some((sid, kind, waiting)) = reader.on_event(&v) {
                 let i = reader.clone();
                 tokio::spawn(async move { i.setup_session(sid, kind, waiting).await });
             }
         }
         reader.alive.store(false, Ordering::Relaxed);
-        reader.cdp.waiting.lock().unwrap().clear();
+        if let Some(c) = &reader.cdp {
+            c.waiting.lock().unwrap().clear();
+        }
     });
     // Tabs first: a page under an attached tab is held until its Network is on, so a new
     // tab's or pop-up's first request is logged too.
     let filter = json!([{ "type": "browser", "exclude": true }, { "type": "page", "exclude": true }, {}]);
-    insp.cdp
+    insp.cdp()?
         .call(None, "Target.setAutoAttach", json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true, "filter": filter }))
         .await?;
     INSPECTORS.lock().unwrap().insert(profile_id.to_string(), insp.clone());
     Ok(insp)
 }
 
+pub fn register(key: &str, insp: Arc<Inspector>) {
+    INSPECTORS.lock().unwrap().insert(key.to_string(), insp);
+}
+
 pub async fn detach(profile_id: &str) {
     let insp = INSPECTORS.lock().unwrap().remove(profile_id);
     if let Some(i) = insp {
         i.forward_all().await;
-        let _ = i.cdp.call(None, "Fetch.disable", json!({})).await;
+        if let Ok(c) = i.cdp() {
+            let _ = c.call(None, "Fetch.disable", json!({})).await;
+        }
         i.alive.store(false, Ordering::Relaxed);
     }
+}
+
+fn now_secs() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+/// A row type for phone traffic from the response's content type.
+fn kind_of(mime: &str, current: &str) -> String {
+    let m = mime.to_ascii_lowercase();
+    let k = if m.contains("json") {
+        "JSON"
+    } else if m.contains("html") {
+        "Document"
+    } else if m.starts_with("image/") {
+        "Image"
+    } else if m.contains("javascript") {
+        "Script"
+    } else if m.contains("css") {
+        "Stylesheet"
+    } else if m.starts_with("video/") || m.starts_with("audio/") {
+        "Media"
+    } else if m.contains("protobuf") || m.contains("grpc") {
+        "Protobuf"
+    } else {
+        return current.to_string();
+    };
+    k.to_string()
 }
 
 fn iso8601(secs: f64) -> String {
@@ -629,7 +837,7 @@ mod tests {
 
     fn insp() -> Inspector {
         let (tx, _rx) = mpsc::unbounded_channel();
-        Inspector { cdp: Cdp { out: tx, next: AtomicU64::new(1), waiting: Mutex::new(HashMap::new()) }, state: Mutex::default(), alive: AtomicBool::new(true) }
+        Inspector { cdp: Some(Cdp { out: tx, next: AtomicU64::new(1), waiting: Mutex::new(HashMap::new()) }), mitm: None, state: Mutex::default(), alive: AtomicBool::new(true) }
     }
 
     fn ev(i: &Inspector, method: &str, params: Value) {
@@ -755,13 +963,13 @@ mod live {
         insp.set_intercept(InterceptCfg { on: true, filter: "original".into(), types: vec!["Document".into()] }).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         // As a user would: type the address into a tab that is already open.
-        insp.cdp.call(None, "Target.createTarget", json!({ "url": "about:blank" })).await.unwrap();
+        insp.cdp().unwrap().call(None, "Target.createTarget", json!({ "url": "about:blank" })).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(800)).await;
         let page = {
             let st = insp.state.lock().unwrap();
             st.sessions.last().cloned().unwrap()
         };
-        insp.cdp.call(Some(&page), "Page.navigate", json!({ "url": format!("http://127.0.0.1:{port}/original?x=1") })).await.ok();
+        insp.cdp().unwrap().call(Some(&page), "Page.navigate", json!({ "url": format!("http://127.0.0.1:{port}/original?x=1") })).await.ok();
 
         let mut paused = None;
         for _ in 0..100 {

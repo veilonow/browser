@@ -2668,7 +2668,9 @@ const INTERCEPT_TYPES = ["Document", "XHR", "Fetch", "Script", "Stylesheet", "Im
 
 function TrafficView() {
   const [profiles, setProfiles] = useState<ProfileMeta[]>([]);
+  const [phones, setPhones] = useState<AndroidInstance[]>([]);
   const [pid, setPid] = useState<string>("");
+  const phoneId = pid.startsWith("android:") ? pid.slice("android:".length) : null;
   const [snap, setSnap] = useState<{ alive: boolean; paused: PausedReq[] }>({ alive: false, paused: [] });
   const [rows, setRows] = useState<Map<number, TrafficRow>>(new Map());
   const cursor = useRef({ rev: 0, generation: 0 });
@@ -2685,6 +2687,8 @@ function TrafficView() {
       setProfiles(l);
       setPid((cur) => cur || l[0]?.id || "");
     }).catch(() => {});
+    // Phones come from the Android manager, which may not be running; then the list is just empty.
+    invoke<AndroidInstance[]>("android_get", { path: "/instances" }).then((l) => setPhones(Array.isArray(l) ? l : [])).catch(() => {});
   }, []);
 
   // Poll the inspector: only rows that changed since the last poll come back.
@@ -2736,9 +2740,20 @@ function TrafficView() {
     if (snap.alive) run(() => invoke("traffic_set_intercept", { profileId: pid, cfg: next }));
   };
   const openProfile = () => run(async () => {
-    await invoke("traffic_open", { profileId: pid });
+    if (phoneId) {
+      await invoke("android_inspect_start", { instanceId: phoneId });
+    } else {
+      await invoke("traffic_open", { profileId: pid });
+    }
     if (cfg.on) await invoke("traffic_set_intercept", { profileId: pid, cfg });
-  }, "Inspector attached. Browse in the profile's window and requests appear here.");
+  }, phoneId
+    ? "Inspecting the phone. Close and reopen the apps you want to see, so they pick up the new certificate."
+    : "Inspector attached. Browse in the profile's window and requests appear here.");
+  const detach = () => run(
+    () => (phoneId ? invoke("android_inspect_stop", { instanceId: phoneId }) : invoke("traffic_close", { profileId: pid })),
+    phoneId ? "Stopped inspecting. The phone uses its own proxy again." : "Inspector detached. The profile keeps running.",
+  );
+  const targetName = phoneId ? phoneName(phones.find((p) => p.id === phoneId)?.name ?? "phone") : profiles.find((p) => p.id === pid)?.name;
   const forward = () => edit && run(() => {
     const original = snap.paused.find((p) => p.id === edit.id);
     const changed = !original || original.method !== edit.method || original.url !== edit.url
@@ -2749,7 +2764,7 @@ function TrafficView() {
     });
   });
   const exportHar = () => run(async () => {
-    const name = profiles.find((p) => p.id === pid)?.name ?? "profile";
+    const name = targetName ?? "traffic";
     const path = await saveDialog({ defaultPath: `${name.replace(/[^\w .-]/g, "")} traffic.har`, filters: [{ name: "HAR", extensions: ["har"] }] });
     if (!path) return;
     const n = await invoke<number>("traffic_export_har", { profileId: pid, path });
@@ -2776,18 +2791,32 @@ function TrafficView() {
         <h1>Traffic <span className="beta-tag">beta</span></h1>
         <div className="page-actions">
           <div className="traffic-profile">
-            <CSSelect value={pid} onChange={(v) => setPid(v)} placeholder="Choose a profile" options={profiles.map((p) => ({ value: p.id, label: p.name }))} />
+            <CSSelect value={pid} onChange={(v) => setPid(v)} placeholder="Choose a profile or phone" options={[
+              ...profiles.map((p) => ({ value: p.id, label: p.name })),
+              ...phones.map((p) => ({ value: `android:${p.id}`, label: `📱 ${phoneName(p.name)}${p.status === "running" ? "" : " (off)"}` })),
+            ]} />
           </div>
           {snap.alive
-            ? <button className="btn-ghost" onClick={() => run(() => invoke("traffic_close", { profileId: pid }), "Inspector detached. The profile keeps running.")} disabled={busy}>Detach</button>
-            : <button className="btn-primary" onClick={openProfile} disabled={busy || !pid}>Open with inspector</button>}
+            ? <button className="btn-ghost" onClick={detach} disabled={busy}>{phoneId ? "Stop inspecting" : "Detach"}</button>
+            : <button className="btn-primary" onClick={openProfile} disabled={busy || !pid}>{phoneId ? "Inspect phone" : "Open with inspector"}</button>}
           <button className="btn-ghost" onClick={() => run(() => invoke("traffic_clear", { profileId: pid }))} disabled={busy || !snap.alive}>Clear</button>
           <button className="btn-ghost" onClick={exportHar} disabled={busy || !snap.alive || rows.size === 0}>Export HAR</button>
         </div>
       </div>
 
       {pollError && <div className="card warn-text small">Can't read the inspector: {pollError}</div>}
-      {!snap.alive && (
+      {!snap.alive && phoneId && (
+        <div className="card">
+          <p className="small" style={{ margin: 0 }}>
+            Inspect every app on this phone, not just Chrome. Turn the phone on first, then click <b>Inspect phone</b>: Veilo makes the
+            phone trust its own certificate and sends the phone's web traffic through the inspector. Nothing is changed for good: a phone
+            restart removes the certificate. Some apps (banks, Instagram, TikTok, Google's own) pin their certificates and refuse to be
+            inspected; they're passed through untouched so they keep working, marked <b>Pinned</b>. Sites see Veilo's connection instead of
+            the phone's, so use this for testing, not on accounts you care about.
+          </p>
+        </div>
+      )}
+      {!snap.alive && !phoneId && (
         <div className="card">
           <p className="small" style={{ margin: 0 }}>
             See every request a profile makes, and pause, edit or drop them before they leave, like Burp Suite. It works from inside
@@ -2805,12 +2834,12 @@ function TrafficView() {
           <input className="traffic-filter" placeholder="Only pause URLs containing…" value={cfg.filter}
             onChange={(e) => setCfg({ ...cfg, filter: e.target.value })}
             onBlur={() => applyIntercept(cfg)} onKeyDown={(e) => { if (e.key === "Enter") applyIntercept(cfg); }} />
-          <div className="traffic-types">
+          {!phoneId && <div className="traffic-types">
             {INTERCEPT_TYPES.map((t) => (
               <button key={t} className={`chip ${cfg.types.includes(t) ? "on" : ""}`}
                 onClick={() => applyIntercept({ ...cfg, types: cfg.types.includes(t) ? cfg.types.filter((x) => x !== t) : [...cfg.types, t] })}>{t}</button>
             ))}
-          </div>
+          </div>}
         </div>
       )}
 

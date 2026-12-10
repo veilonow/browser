@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from android_manager.adb_service import AdbService
+from android_manager.inspect_service import InspectService
 from android_manager.avd_service import AvdService
 from android_manager.config import AndroidManagerConfig, load_config
 from android_manager.docker_service import DockerService
@@ -42,6 +43,13 @@ class ImageInstallRequest(BaseModel):
 
 class SetupInstallRequest(BaseModel):
     accept_licence: bool = False
+
+
+class InspectStartRequest(BaseModel):
+    cert_pem: str
+    cert_name: str
+    port_https: int
+    port_http: int
 
 
 class SetProxyRequest(BaseModel):
@@ -355,6 +363,34 @@ def create_app(config_path: str | None = None) -> FastAPI:
             return asdict(store.set_proxy(instance_id, body.proxy_id or f"{body.host}:{body.port}"))
         except KeyError as e:
             raise _not_found(e)
+
+    @app.post("/instances/{instance_id}/inspect/start")
+    def inspect_start(instance_id: str, body: InspectStartRequest) -> dict[str, object]:
+        cfg = _cfg(config_path)
+        try:
+            item = _store(config_path).get_instance(instance_id)
+        except KeyError as e:
+            raise _not_found(e)
+        if _runtime(cfg) != "windows_avd":
+            raise HTTPException(status_code=400, detail="Inspecting apps works on phones made in Veilo (Android emulator) only.")
+        try:
+            return InspectService(_avd(cfg, item.image)).start(item.adb_port, body.cert_pem, body.cert_name, body.port_https, body.port_http)
+        except (RuntimeError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+            raise _runtime_http_error(e)
+
+    @app.post("/instances/{instance_id}/inspect/stop")
+    def inspect_stop(instance_id: str) -> dict[str, object]:
+        cfg = _cfg(config_path)
+        try:
+            item = _store(config_path).get_instance(instance_id)
+        except KeyError as e:
+            raise _not_found(e)
+        if _runtime(cfg) != "windows_avd":
+            return {"ok": True}
+        try:
+            return InspectService(_avd(cfg, item.image)).stop(item.adb_port)
+        except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+            raise _runtime_http_error(e)
 
     @app.post("/instances/{instance_id}/clear-proxy")
     def clear_proxy(instance_id: str) -> dict[str, object]:

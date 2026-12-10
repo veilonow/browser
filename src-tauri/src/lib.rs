@@ -9,6 +9,7 @@ mod dpapi;
 mod fingerprints;
 mod firefox;
 mod gpu_override;
+mod mitm;
 mod mobile;
 mod vphone;
 mod launch;
@@ -1216,6 +1217,8 @@ pub fn run() {
             android::android_get,
             android::android_post,
             android::android_use_saved_proxy,
+            android::android_inspect_start,
+            android::android_inspect_stop,
             android::android_clear_proxy,
             android::android_proxy_fronts,
             android::android_delete,
