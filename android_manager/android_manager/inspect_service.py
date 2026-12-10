@@ -45,7 +45,8 @@ install_ca() {
   src=$STORE
   [ -d $APEX ] && src=$APEX
   tmp=$TMPD/veilo-ca-copy
-  rm -rf $tmp && mkdir -p -m 700 $tmp || return 1
+  rm -rf $tmp && mkdir -p $tmp || return 1
+  chmod 700 $tmp
   cp $src/* $tmp/ || return 1
   cp "$TMPD/$name" $tmp/ || return 1
   mount -t tmpfs tmpfs $STORE || { echo "mount tmpfs on $STORE failed"; return 1; }
