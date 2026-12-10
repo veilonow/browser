@@ -215,3 +215,18 @@ def test_avd_proxy_on_this_pc_is_reached_through_the_emulator_host_alias(tmp_pat
     service.set_http_proxy(5556, "proxy.example.com", 3128)
     sets = [c[-1] for c in calls if c[-3:-1] == ["global", "http_proxy"]]
     assert sets == ["10.0.2.2:8080", "10.0.2.2:9000", "proxy.example.com:3128"]
+
+
+def test_screen_window_is_titled_with_the_phone_name(tmp_path):
+    rec = []
+    service = AvdService(data_dir=str(tmp_path), runner=lambda *a, **k: None, popen=lambda args, **k: rec.append(args),
+                         which=lambda name: name)
+    service.open_screen(5562, title="phone-1")
+    assert rec[0][rec[0].index("--window-title") + 1] == "phone-1"
+
+
+def test_phone_display_name_drops_the_internal_prefix_and_port():
+    from android_manager.api import phone_display_name
+    assert phone_display_name("veilo_android_phone_1_5562") == "phone-1"
+    assert phone_display_name("veilo_android_xiaomi_11t_5560") == "xiaomi-11t"
+    assert phone_display_name("My Pixel") == "My Pixel"

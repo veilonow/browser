@@ -91,7 +91,7 @@ def test_windows_avd_runtime_lifecycle_uses_avd_service(tmp_path, monkeypatch):
             return True
         def start(self, name, port):
             calls.append(("start", name, port))
-        def open_screen(self, port):
+        def open_screen(self, port, title=None):
             calls.append(("screen", port))
         def stop(self, port):
             calls.append(("stop", port))

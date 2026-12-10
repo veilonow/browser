@@ -316,9 +316,13 @@ class AvdService:
         self.require_ready(console_port)
         self.runner([self._tool("adb"), "-s", self.serial(console_port), "shell", "settings", "put", "global", "http_proxy", ":0"], check=True)
 
-    def open_screen(self, console_port: int) -> bool:
+    def open_screen(self, console_port: int, title: str | None = None) -> bool:
         scrcpy = self.which("scrcpy")
         if not scrcpy:
             return False
-        self.popen([scrcpy, "-s", self.serial(console_port), "--no-audio", "--max-size", "720", "--video-bit-rate", "4M"])
+        args = [scrcpy, "-s", self.serial(console_port), "--no-audio", "--max-size", "720", "--video-bit-rate", "4M"]
+        # Without a title scrcpy shows the emulator's model, "sdk_gphone64_x86_64".
+        if title:
+            args += ["--window-title", title]
+        self.popen(args)
         return True

@@ -102,6 +102,14 @@ def _runtime_http_error(err: Exception) -> HTTPException:
         return HTTPException(status_code=400, detail=output or str(err))
     return HTTPException(status_code=400, detail=str(err))
 
+def phone_display_name(name: str) -> str:
+    """'veilo_android_phone_1_5562' -> 'phone-1': the name the customer gave the phone."""
+    if not name.startswith("veilo_android_"):
+        return name
+    core = re.sub(r"_\d{4,5}$", "", name.removeprefix("veilo_android_"))
+    return core.replace("_", "-") or name
+
+
 def _friendly_avd_name(avd_name: str) -> str:
     name = avd_name.removeprefix("veilo_android_")
     return name.replace("_", "-") or avd_name
@@ -341,7 +349,7 @@ def create_app(config_path: str | None = None) -> FastAPI:
         try:
             item = _store(config_path).get_instance(instance_id)
             if _runtime(cfg) == "windows_avd":
-                opened = _avd(cfg).open_screen(item.adb_port)
+                opened = _avd(cfg).open_screen(item.adb_port, title=phone_display_name(item.name))
                 if opened is not False:
                     return {"ok": True, "opened": True}
                 return {"ok": True, "opened": False, "message": "scrcpy is not installed; Android Emulator window is opened by start"}

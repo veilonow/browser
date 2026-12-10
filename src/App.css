@@ -2737,3 +2737,17 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .android-setup-licence a { color: var(--accent-hi); }
 .android-table-wrap .row-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .android-table-wrap .row-actions button { white-space: nowrap; }
+
+/* Operating-system picker in the profile editor: every option reads as a button. */
+.os-pick { display: flex; flex-wrap: wrap; gap: 6px; }
+.os-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 12px; border-radius: 999px;
+  background: var(--bg-2); color: var(--tx-1);
+  border: 1px solid var(--bd-2);
+  font-size: 12.5px; font-weight: 500; cursor: pointer;
+  transition: border-color .12s, background .12s;
+}
+.os-chip:hover { border-color: var(--accent); background: var(--accent-dim); }
+.os-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 6px #6b5bff66; }
+.os-chip-ico { font-size: 13px; line-height: 1; }

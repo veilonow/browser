@@ -6,6 +6,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { open, save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { librarySections } from "./library-sections";
+import { randomPersonName } from "./profile-names";
 import { deleteGroupFromRegistry, renameGroupInRegistry } from "./browser-groups";
 import "./App.css";
 
@@ -1524,10 +1525,7 @@ function BrowsersView() {
   };
 
   const newProfile = async () => {
-    const taken = new Set(profiles.map((p) => p.name.toLowerCase()));
-    let n = 1;
-    while (taken.has(`profile ${n}`)) n++;
-    setDraft({ ...defaultForm(), name: `Profile ${n}` });
+    setDraft({ ...defaultForm(), name: randomPersonName(profiles.map((p) => p.name)) });
     setExpanded("__new__");
   };
 
@@ -2037,6 +2035,8 @@ const OS_OPTIONS: { id: OsPlatform; label: string }[] = [
   { id: "Android", label: "Android" },
 ];
 
+const OS_ICON: Record<OsPlatform, string> = { macOS: "💻", Windows: "🪟", Linux: "🐧", iOS: "📱", Android: "🤖" };
+
 function InlineEditor({
   draft, setDraft, proxies, fingerprints, onProxiesChanged, onSave, onCancel,
 }: {
@@ -2118,14 +2118,17 @@ function InlineEditor({
 
           <label>
             <span className="lbl">Operating system</span>
-            <div className="seg">
+            <div className="os-pick" role="radiogroup" aria-label="Operating system">
               {OS_OPTIONS.map((o) => (
                 <button
                   key={o.id}
                   type="button"
-                  className={`seg-btn ${osFilter === o.id ? "active" : ""}`}
+                  role="radio"
+                  aria-checked={osFilter === o.id}
+                  className={`os-chip ${osFilter === o.id ? "active" : ""}`}
                   onClick={() => pickOs(o.id)}
                 >
+                  <span className="os-chip-ico" aria-hidden>{OS_ICON[o.id]}</span>
                   {o.label}
                 </button>
               ))}
@@ -2520,6 +2523,12 @@ function AndroidTemplatesView({ onOpenAndroid }: { onOpenAndroid: () => void }) 
   );
 }
 
+/** "veilo_android_phone_1_5562" -> "phone-1", as the manager titles the screen window. */
+function phoneName(name: string): string {
+  if (!name.startsWith("veilo_android_")) return name;
+  return name.slice("veilo_android_".length).replace(/_\d{4,5}$/, "").replace(/_/g, "-") || name;
+}
+
 type AndroidSetupStatus = {
   ready: boolean;
   parts: { id: string; label: string; ok: boolean }[];
@@ -2733,9 +2742,19 @@ function AndroidView() {
     if (typeof selected === "string") setApkPath(selected);
   };
 
-  const installApk = (item: AndroidInstance) => run("APK installed", async () => {
-    await invoke("android_post", { path: `/instances/${item.id}/install-apk`, body: { apk_path: apkPath } });
-  });
+  // Picks the APK right away, so the button works without filling the APK field first.
+  const installApk = async (item: AndroidInstance) => {
+    let path = apkPath.trim();
+    if (!path) {
+      const selected = await open({ multiple: false, filters: [{ name: "Android app (APK)", extensions: ["apk"] }] });
+      if (typeof selected !== "string") return;
+      path = selected;
+      setApkPath(selected);
+    }
+    await run(`Installed ${path.split(/[\\/]/).pop()} on ${phoneName(item.name)}`, async () => {
+      await invoke("android_post", { path: `/instances/${item.id}/install-apk`, body: { apk_path: path } });
+    });
+  };
 
   // A saved proxy runs through a local front that ends with the app, so running phones get it back.
   const reapplySavedProxies = async (list: AndroidInstance[]) => {
@@ -2884,7 +2903,7 @@ function AndroidView() {
           <tbody>
             {instances.map((item) => (
               <tr key={item.id}>
-                <td title={`${item.image} · ADB ${item.adb_host}:${item.adb_port}`}>{item.name}</td>
+                <td title={`${item.name} · ${item.image} · ADB ${item.adb_host}:${item.adb_port}`}>{phoneName(item.name)}</td>
                 <td><span className={`status-pill status-${item.status.toLowerCase()}`}>{item.status === "running" ? "on" : "off"}</span></td>
                 <td className={item.proxy_id?.startsWith("saved:") ? "" : "mono"}>{proxyLabel(item.proxy_id)}</td>
                 <td>{new Date(item.created_at).toLocaleString()}</td>
@@ -2899,8 +2918,8 @@ function AndroidView() {
                         <button className="btn-ghost btn-sm" onClick={() => setProxy(item)} disabled={busy || !managerOnline || !proxyReady}
                           title={proxyReady ? "Give this phone the proxy chosen above" : "Choose a proxy above first"}>Use proxy</button>
                         {item.proxy_id && <button className="btn-ghost btn-sm" onClick={() => run("Proxy removed", () => invoke("android_clear_proxy", { instanceId: item.id }))} disabled={busy || !managerOnline}>Remove proxy</button>}
-                        <button className="btn-ghost btn-sm" onClick={() => installApk(item)} disabled={busy || !managerOnline || !apkPath.trim()}
-                          title={apkPath.trim() ? "Install the APK chosen above" : "Choose an APK file above first"}>Install APK</button>
+                        <button className="btn-ghost btn-sm" onClick={() => installApk(item)} disabled={busy || !managerOnline}
+                          title={apkPath.trim() ? "Install the APK chosen above" : "Pick an APK file and install it"}>Install APK</button>
                         <button className="btn-ghost btn-sm" onClick={() => openScreenshot(item)} disabled={busy || !managerOnline}>Screenshot</button>
                       </>
                     ) : (
