@@ -181,13 +181,91 @@ pub fn free_gb(path: &Path) -> Option<u64> {
     }
 }
 
-/// WSL2 is required by vphone's phone-folder wizard.
+/// WSL2 is required by vphone's phone-folder wizard. `wsl --version` answers once the WSL
+/// package is installed, even with no Linux distribution (vphone needs none).
 pub async fn wsl_ready() -> bool {
-    let mut cmd = Command::new("wsl");
-    cmd.arg("--status");
+    for arg in ["--version", "--status"] {
+        let mut cmd = Command::new("wsl");
+        cmd.arg(arg);
+        #[cfg(target_os = "windows")]
+        cmd.creation_flags(0x08000000);
+        if matches!(cmd.output().await, Ok(o) if o.status.success()) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether a QEMU process (vphone's engine) is running right now.
+pub async fn qemu_running() -> bool {
+    let mut cmd = Command::new("tasklist");
+    cmd.args(["/FO", "CSV", "/NH"]);
     #[cfg(target_os = "windows")]
     cmd.creation_flags(0x08000000);
-    matches!(cmd.output().await, Ok(o) if o.status.success())
+    match cmd.output().await {
+        Ok(o) => String::from_utf8_lossy(&o.stdout).to_ascii_lowercase().contains("qemu"),
+        Err(_) => false,
+    }
+}
+
+/// Drops terminal colour codes (ESC [ ... letter) and other control characters.
+fn strip_ansi(line: &str) -> String {
+    let mut out = String::new();
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\u{1b}' {
+            if chars.peek() == Some(&'[') {
+                chars.next();
+                for n in chars.by_ref() {
+                    if n.is_ascii_alphabetic() {
+                        break;
+                    }
+                }
+            }
+        } else if !c.is_control() {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The newest readable line of the phone's boot log, cleaned of control characters.
+pub fn last_boot_line(text: &str) -> String {
+    text.lines()
+        .rev()
+        .map(strip_ansi)
+        .map(|l| l.trim().to_string())
+        .find(|l| l.chars().filter(|c| c.is_alphanumeric()).count() >= 4)
+        .map(|l| l.chars().take(140).collect())
+        .unwrap_or_default()
+}
+
+#[derive(Debug, Serialize)]
+pub struct Progress {
+    pub running: bool,
+    pub boot_line: String,
+    pub boot_log_kb: u64,
+    pub error: String,
+}
+
+/// What a starting phone is doing: is QEMU up, how far the boot log got, any error lines.
+pub async fn progress(id: &str) -> anyhow::Result<Progress> {
+    let p = phone(id)?;
+    let dir = Path::new(&p.folder);
+    let serial = std::fs::read(dir.join("serial.log")).unwrap_or_default();
+    let tail_start = serial.len().saturating_sub(16 * 1024);
+    let text = String::from_utf8_lossy(&serial[tail_start..]);
+    let err = std::fs::read_to_string(dir.join("qemu.err.log")).unwrap_or_default();
+    let error = err.lines().rev().find(|l| {
+        let l = l.to_ascii_lowercase();
+        l.contains("error") || l.contains("fatal") || l.contains("failed")
+    });
+    Ok(Progress {
+        running: qemu_running().await,
+        boot_line: last_boot_line(&text),
+        boot_log_kb: serial.len() as u64 / 1024,
+        error: error.unwrap_or("").trim().to_string(),
+    })
 }
 
 #[cfg(test)]
@@ -205,6 +283,14 @@ mod tests {
         assert!(inst.launcher.ends_with("vphone.cmd"));
         assert!(inst.ctl.unwrap().ends_with("vphone-ctl.ps1"));
         assert!(locate_in(&root.path().join("missing")).is_none());
+    }
+
+    #[test]
+    fn boot_line_skips_noise_and_control_characters() {
+        assert_eq!(last_boot_line("iBoot start\r\n\u{1b}[0m\n--\n"), "iBoot start");
+        assert_eq!(last_boot_line("\u{1b}[32mkernel ready\u{1b}[0m\n"), "kernel ready");
+        assert_eq!(last_boot_line("launchd: booting\n...\n"), "launchd: booting");
+        assert_eq!(last_boot_line(""), "");
     }
 
     #[test]

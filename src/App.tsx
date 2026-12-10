@@ -2549,6 +2549,8 @@ function androidLabel(image: string): string {
   return ANDROID_NAMES[api] ?? (api ? `Android API ${api}` : "");
 }
 
+type VphoneProgress = { running: boolean; boot_line: string; boot_log_kb: number; error: string };
+
 type VphoneStatus = {
   installed: boolean;
   install: { launcher: string; ctl: string | null } | null;
@@ -2564,8 +2566,27 @@ function IphoneView() {
   const [st, setSt] = useState<VphoneStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<{ id: string; text: string } | null>(null);
+  // Phone being started in this session: when, and what vphone's logs say so far.
+  const [boot, setBoot] = useState<{ id: string; since: number; prog: VphoneProgress | null; grewAt: number; size: number } | null>(null);
+  const [now, setNow] = useState(Date.now());
   const refresh = () => invoke<VphoneStatus>("vphone_status").then(setSt).catch((e) => toast.err(String(e)));
   useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    if (!boot) return;
+    const tick = async () => {
+      setNow(Date.now());
+      const prog = await invoke<VphoneProgress>("vphone_progress", { id: boot.id }).catch(() => null);
+      if (!prog) return;
+      setBoot((b) => b && b.id === boot.id ? {
+        ...b, prog,
+        grewAt: prog.boot_log_kb !== b.size ? Date.now() : b.grewAt,
+        size: prog.boot_log_kb,
+      } : b);
+    };
+    tick();
+    const t = window.setInterval(tick, 3000);
+    return () => window.clearInterval(t);
+  }, [boot?.id]);
   const run = async (label: string, fn: () => Promise<unknown>) => {
     setBusy(true);
     try { await fn(); if (label) toast.ok(label); await refresh(); }
@@ -2580,11 +2601,23 @@ function IphoneView() {
   });
   const start = (id: string, name: string) => run(`${name} is starting. The first start can take 10–15 minutes.`, async () => {
     await invoke("vphone_start", { id });
-    window.setTimeout(async () => {
-      const text = await invoke<string>("vphone_log", { id }).catch(() => "");
-      if (/error|fatal|failed/i.test(text)) setLog({ id, text });
-    }, 20_000);
+    setBoot({ id, since: Date.now(), prog: null, grewAt: Date.now(), size: -1 });
   });
+  const mmss = (ms: number) => { const s = Math.max(0, Math.floor(ms / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
+  /** Stage of the phone being started, from vphone's process and boot log. */
+  const bootState = (id: string): { label: string; detail: string; tone: "busy" | "ok" | "err" } | null => {
+    if (!boot || boot.id !== id) return null;
+    const elapsed = now - boot.since;
+    const p = boot.prog;
+    if (p?.error) return { label: "Problem starting", detail: p.error, tone: "err" };
+    if (!p || !p.running) {
+      if (elapsed > 90_000) return { label: "Not running", detail: "vphone stopped. Open Log to see why.", tone: "err" };
+      return { label: `Starting… ${mmss(elapsed)}`, detail: "Launching vphone", tone: "busy" };
+    }
+    // Booted once the boot log has stopped growing for a minute while the phone runs.
+    if (p.boot_log_kb > 0 && now - boot.grewAt > 60_000) return { label: "On", detail: "Use the vphone window", tone: "ok" };
+    return { label: `Booting iOS… ${mmss(elapsed)}`, detail: p.boot_line || "Waiting for the first boot messages", tone: "busy" };
+  };
   if (!st) return null;
   const checks = [
     { ok: st.windows, label: "Windows 10 or 11 (64-bit)" },
@@ -2628,17 +2661,30 @@ function IphoneView() {
       {st.phones.length > 0 && (
         <div className="table-wrap android-table-wrap">
           <table>
-            <thead><tr><th>Name</th><th>Folder</th><th>Free space</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Name</th><th>Status</th><th>Folder</th><th>Free space</th><th>Actions</th></tr></thead>
             <tbody>
               {st.phones.map((p) => (
                 <tr key={p.id}>
                   <td>{p.name}</td>
+                  <td className="iphone-status">
+                    {(() => {
+                      const b = bootState(p.id);
+                      if (!b) return <span className="muted small">Off</span>;
+                      return (
+                        <>
+                          <span className={`iphone-pill ${b.tone}`}>{b.tone === "busy" && <span className="iphone-spin" />}{b.label}</span>
+                          <div className="muted small iphone-detail" title={b.detail}>{b.detail}</div>
+                          {b.tone === "busy" && <div className="iphone-indet"><i /></div>}
+                        </>
+                      );
+                    })()}
+                  </td>
                   <td className="mono small" title={p.folder}>{p.folder}</td>
                   <td className={p.free_gb !== null && p.free_gb < 20 ? "warn-text" : ""}>{p.free_gb !== null ? `${p.free_gb} GB` : "—"}</td>
                   <td>
                     <div className="row-actions">
-                      <button className="btn-primary btn-sm" onClick={() => start(p.id, p.name)} disabled={busy || !st.installed}>Turn on</button>
-                      <button className="btn-ghost btn-sm" onClick={() => run("Shutting down", () => invoke("vphone_stop"))} disabled={busy || !st.installed}>Turn off</button>
+                      <button className="btn-primary btn-sm" onClick={() => start(p.id, p.name)} disabled={busy || !st.installed || ["busy", "ok"].includes(bootState(p.id)?.tone ?? "")}>Turn on</button>
+                      <button className="btn-ghost btn-sm" onClick={() => run("Shutting down", async () => { await invoke("vphone_stop"); setBoot(null); })} disabled={busy || !st.installed}>Turn off</button>
                       <button className="btn-ghost btn-sm" onClick={() => run("", () => invoke("vphone_control", { action: "home" }))} disabled={busy || !st.install?.ctl}>Home</button>
                       <button className="btn-ghost btn-sm" onClick={() => run("", () => invoke("vphone_control", { action: "unlock" }))} disabled={busy || !st.install?.ctl}>Unlock</button>
                       <button className="btn-ghost btn-sm" onClick={() => run("", async () => {

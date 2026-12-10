@@ -1,6 +1,6 @@
 [package]
 name = "veilo-browser"
-version = "0.1.21"
+version = "0.1.22"
 description = "Veilo Browser - antidetect browser for Veilo proxies"
 authors = ["Veilo"]
 license = "MIT"
@@ -67,4 +67,5 @@ windows-sys = { version = "0.59", features = [
     "Win32_UI_WindowsAndMessaging", # SW_SHOWNORMAL
     "Win32_System_Threading",      # GetProcessId
     "Win32_System_Registry",       # HKEY field of SHELLEXECUTEINFOW
+    "Win32_System_SystemInformation", # GlobalMemoryStatusEx (wmic is gone from new Windows 11)
 ] }

@@ -227,20 +227,14 @@ pub(crate) fn host_ram_gb() -> Option<u32> {
     }
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        // 0x08000000 = CREATE_NO_WINDOW — suppress the brief console flash a GUI
-        // app gets when shelling out to a console-subsystem binary.
-        let out = std::process::Command::new("wmic")
-            .args(["ComputerSystem", "get", "TotalPhysicalMemory"])
-            .creation_flags(0x08000000)
-            .output()
-            .ok()?;
-        let txt = String::from_utf8_lossy(&out.stdout);
-        let bytes: u64 = txt
-            .lines()
-            .filter_map(|l| l.trim().parse::<u64>().ok())
-            .next()?;
-        return Some((bytes / (1024 * 1024 * 1024)) as u32);
+        // wmic, used before, is removed from Windows 11 24H2, so RAM read as unknown there.
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
+        m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
+        // SAFETY: m is a properly sized MEMORYSTATUSEX with dwLength set.
+        let ok = unsafe { GlobalMemoryStatusEx(&mut m) };
+        // Round, not floor: a "16 GB" PC reports about 15.8 GiB usable.
+        return (ok != 0).then(|| ((m.ullTotalPhys as f64) / 1_073_741_824.0).round() as u32);
     }
     #[allow(unreachable_code)]
     None
@@ -1027,6 +1021,11 @@ async fn vphone_control(action: String) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
+async fn vphone_progress(id: String) -> Result<vphone::Progress, String> {
+    vphone::progress(&id).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn vphone_log(id: String) -> String {
     vphone::log_tail(&id)
 }
@@ -1145,6 +1144,7 @@ pub fn run() {
             vphone_stop,
             vphone_control,
             vphone_log,
+            vphone_progress,
             vphone_open_app,
             account_overview,
             account_buy_premium,
