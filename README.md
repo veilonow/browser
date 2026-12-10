@@ -44,6 +44,10 @@ On first launch, Veilo Browser downloads the pinned
 from its GitHub releases page and checks its SHA-256 before unpacking it. The
 version and checksums are pinned in `src-tauri/src/engine.rs`.
 
+Firefox profiles (Windows, beta) run on [Camoufox](https://github.com/daijro/camoufox)
+(MPL-2.0), downloaded on a profile's first start and SHA-256 checked the same
+way; builds are pinned in `src-tauri/src/firefox.rs`.
+
 - The engine is distributed under BSD-3-Clause.
 - It is based on ungoogled-chromium and is not bundled in the installer.
 - Windows x64 and Linux x64 have engine builds. On other platforms, set a browser

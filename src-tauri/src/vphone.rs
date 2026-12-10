@@ -96,10 +96,28 @@ fn phone(id: &str) -> anyhow::Result<Phone> {
     phones().into_iter().find(|p| p.id == id).ok_or_else(|| anyhow::anyhow!("That iPhone is no longer in the list."))
 }
 
+/// File in the phone folder that keeps what vphone.cmd printed on the last start.
+const START_LOG: &str = "veilo-start.log";
+
 pub fn log_tail(id: &str) -> String {
     let Ok(p) = phone(id) else { return String::new() };
-    let err = std::fs::read_to_string(Path::new(&p.folder).join("qemu.err.log")).unwrap_or_default();
-    tail_lines(&err, 12)
+    let read = |f: &str| std::fs::read_to_string(Path::new(&p.folder).join(f)).unwrap_or_default();
+    combined_log(&read(START_LOG), &read("qemu.err.log"))
+}
+
+/// The launcher's own output first: when it fails before QEMU starts, qemu.err.log is empty.
+pub fn combined_log(start: &str, qemu: &str) -> String {
+    let parts: Vec<String> = [("vphone start-up", start, 15), ("QEMU", qemu, 12)]
+        .iter()
+        .map(|(title, text, n)| (title, strip_ansi_block(text), n))
+        .filter(|(_, t, _)| !t.trim().is_empty())
+        .map(|(title, t, n)| format!("[{title}]\n{}", tail_lines(&t, *n)))
+        .collect();
+    parts.join("\n\n")
+}
+
+fn strip_ansi_block(text: &str) -> String {
+    text.lines().map(strip_ansi).collect::<Vec<_>>().join("\n")
 }
 
 fn launcher() -> anyhow::Result<Install> {
@@ -115,6 +133,15 @@ pub async fn start(id: &str) -> anyhow::Result<()> {
     if let Some(dir) = Path::new(&inst.launcher).parent() {
         cmd.current_dir(dir);
     }
+    // Keep the launcher's output: it is the only trace when it fails before QEMU starts.
+    let log_path = Path::new(&p.folder).join(START_LOG);
+    let mut log = std::fs::File::create(&log_path)
+        .map_err(|e| anyhow::anyhow!("Can't write to the phone folder {}: {e}", p.folder))?;
+    use std::io::Write;
+    let _ = writeln!(log, "> {} -VM \"{}\"", inst.launcher, p.folder);
+    cmd.stdout(std::process::Stdio::from(log.try_clone()?));
+    cmd.stderr(std::process::Stdio::from(log));
+    cmd.stdin(std::process::Stdio::null());
     #[cfg(target_os = "windows")]
     cmd.creation_flags(0x08000000);
     cmd.kill_on_drop(false).spawn()?;
@@ -256,16 +283,21 @@ pub async fn progress(id: &str) -> anyhow::Result<Progress> {
     let tail_start = serial.len().saturating_sub(16 * 1024);
     let text = String::from_utf8_lossy(&serial[tail_start..]);
     let err = std::fs::read_to_string(dir.join("qemu.err.log")).unwrap_or_default();
-    let error = err.lines().rev().find(|l| {
-        let l = l.to_ascii_lowercase();
-        l.contains("error") || l.contains("fatal") || l.contains("failed")
-    });
+    let start = std::fs::read_to_string(dir.join(START_LOG)).unwrap_or_default();
+    let error = first_error(&err).or_else(|| first_error(&start));
     Ok(Progress {
         running: qemu_running().await,
         boot_line: last_boot_line(&text),
         boot_log_kb: serial.len() as u64 / 1024,
-        error: error.unwrap_or("").trim().to_string(),
+        error: error.unwrap_or_default(),
     })
+}
+
+fn first_error(log: &str) -> Option<String> {
+    log.lines().rev().map(strip_ansi).find(|l| {
+        let l = l.to_ascii_lowercase();
+        l.contains("error") || l.contains("fatal") || l.contains("failed") || l.contains("not found")
+    }).map(|l| l.trim().to_string())
 }
 
 #[cfg(test)]
@@ -291,6 +323,14 @@ mod tests {
         assert_eq!(last_boot_line("\u{1b}[32mkernel ready\u{1b}[0m\n"), "kernel ready");
         assert_eq!(last_boot_line("launchd: booting\n...\n"), "launchd: booting");
         assert_eq!(last_boot_line(""), "");
+    }
+
+    #[test]
+    fn launcher_output_shows_when_qemu_never_wrote_anything() {
+        let start = "> vphone.cmd -VM \"C:\\x\"\n\u{1b}[31mERROR: no VM found in C:\\x\u{1b}[0m\n";
+        assert_eq!(combined_log(start, ""), "[vphone start-up]\n> vphone.cmd -VM \"C:\\x\"\nERROR: no VM found in C:\\x");
+        assert_eq!(combined_log("", ""), "");
+        assert_eq!(combined_log("", "qemu: boom"), "[QEMU]\nqemu: boom");
     }
 
     #[test]

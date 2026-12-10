@@ -2773,3 +2773,5 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 @keyframes iphone-slide { from { transform: translateX(-100%); } to { transform: translateX(290%); } }
 .ie-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .engine-dl { position: fixed; right: 18px; bottom: 18px; width: 320px; z-index: 90; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 12px 40px #0006; }
+
+.ie-note { margin: -4px 0 10px; font-size: 12px; color: var(--muted, #9aa3b2); line-height: 1.45; }

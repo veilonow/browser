@@ -7,6 +7,7 @@ mod cookies;
 #[cfg(windows)]
 mod dpapi;
 mod fingerprints;
+mod firefox;
 mod gpu_override;
 mod mobile;
 mod vphone;
@@ -534,6 +535,19 @@ fn profile_import(payloads: Vec<Value>) -> Result<usize, String> {
 }
 
 // ---- Clipboard (via tauri-plugin-clipboard-manager; webview navigator.clipboard throws) ----
+
+/// Firefox versions a profile can pick, newest first; empty where Firefox profiles don't run.
+#[tauri::command]
+fn firefox_builds() -> Vec<serde_json::Value> {
+    if !firefox::supported() {
+        return vec![];
+    }
+    firefox::BUILDS
+        .iter()
+        .enumerate()
+        .map(|(i, b)| serde_json::json!({ "major": b.major, "version": b.tag, "default": i == 0, "installed": firefox::installed(b) }))
+        .collect()
+}
 
 #[tauri::command]
 fn clipboard_write(app: tauri::AppHandle, text: String) -> Result<(), String> {
@@ -1138,6 +1152,7 @@ pub fn run() {
             account_veilo_proxies,
             account_premium_fingerprints,
             runtime::engine_builds,
+            firefox_builds,
             vphone_status,
             vphone_add,
             vphone_remove,

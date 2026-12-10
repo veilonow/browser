@@ -35,8 +35,8 @@ pub async fn launch_profile(
 ) -> Result<LaunchOutcome> {
     crate::license::ensure_can_launch()?;
     let stored = profile::load_raw(profile_id)?;
-    // A profile can run on an older real engine so its browser version is genuine.
-    let bin = crate::runtime::ensure_engine(crate::engine::wanted_major(&stored.config).as_deref()).await?;
+    let firefox = crate::firefox::is_firefox(&stored.config);
+    anyhow::ensure!(!(firefox && enable_cdp), "Automation (CDP) works with Chromium-family profiles only, not Firefox.");
     let udd = profile::user_data_dir(profile_id)?;
 
     // Stored proxy by id, else ephemeral inline (quick profiles, not in store).
@@ -60,7 +60,12 @@ pub async fn launch_profile(
     let mut raw = stored.config.clone();
     raw.remove("_meta");
     resolve_auto_fields(&mut raw, engine_proxy.as_ref()).await;
+    if firefox {
+        return launch_firefox(profile_id, &stored, &raw, &udd, engine_proxy.as_ref(), tunnel, headless).await;
+    }
 
+    // A profile can run on an older real engine so its browser version is genuine.
+    let bin = crate::runtime::ensure_engine(crate::engine::wanted_major(&stored.config).as_deref()).await?;
     let mut cmd = tokio::process::Command::new(&bin);
     cmd.args(crate::engine::fingerprint_args(&raw, profile_id));
     cmd.arg(format!("--user-data-dir={}", udd.display()));
@@ -150,6 +155,39 @@ pub async fn launch_profile(
     };
 
     Ok(LaunchOutcome { pid, cdp })
+}
+
+async fn launch_firefox(
+    profile_id: &str,
+    stored: &profile::StoredProfile,
+    raw: &serde_json::Map<String, serde_json::Value>,
+    udd: &Path,
+    proxy: Option<&proxy::ProxyEntry>,
+    tunnel: Option<crate::tunnel::Tunnel>,
+    headless: bool,
+) -> Result<LaunchOutcome> {
+    let build = crate::firefox::build(crate::engine::wanted_major(raw).as_deref());
+    let exe = crate::firefox::ensure(build).await?;
+    let dir = crate::firefox::profile_dir(udd);
+    std::fs::create_dir_all(&dir)?;
+    let lang = raw.get("navigator").and_then(|n| n.get("language")).and_then(|v| v.as_str());
+    std::fs::write(dir.join("user.js"), crate::firefox::user_js(proxy, lang))?;
+
+    let mut cmd = tokio::process::Command::new(&exe);
+    cmd.arg("-no-remote").arg("-profile").arg(&dir);
+    if headless {
+        cmd.arg("--headless");
+    }
+    for (k, v) in crate::firefox::config_env(&crate::firefox::camou_config(raw, profile_id, build.major)) {
+        cmd.env(k, v);
+    }
+    cmd.stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    cmd.creation_flags(0x08000000);
+    let child = cmd.spawn().context("start Firefox")?;
+    let pid = Tracker::shared().track(profile_id.to_string(), child, stored.meta.temporary, tunnel);
+    profile::touch_launched(profile_id, None)?;
+    Ok(LaunchOutcome { pid, cdp: None })
 }
 
 /// Poll `<udd>/DevToolsActivePort` for ~6s; line 1 = port, line 2 = ws path.

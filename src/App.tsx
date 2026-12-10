@@ -672,10 +672,15 @@ function toStored(f: ProfileForm, lib: FingerprintEntry | null): any {
     };
   }
 
+  const isFirefox = f.browser_brand === "Firefox";
   if (f.browser_brand || f.engine_major) {
-    base.browser = { ...(f.browser_brand ? { brand: f.browser_brand } : {}), ...(f.engine_major ? { engine: f.engine_major } : {}) };
+    base.browser = {
+      ...(f.browser_brand ? { brand: f.browser_brand } : {}),
+      ...(isFirefox ? { family: "firefox" } : {}),
+      ...(f.engine_major ? { engine: f.engine_major } : {}),
+    };
   }
-  if (f.browser_brand) base.client_hints = { ...(base.client_hints || {}), brand: f.browser_brand };
+  if (f.browser_brand && !isFirefox) base.client_hints = { ...(base.client_hints || {}), brand: f.browser_brand };
 
   base.media_devices = {
     audio_input_count: f.media_audio_in,
@@ -2103,8 +2108,15 @@ function InlineEditor({
 
   // OS filter init from bound fingerprint's platform; new profile uses host OS.
   const currentFp = fingerprints.find((x) => x.id === f.gpu_preset_id);
-  const [engines, setEngines] = useState<EngineBuild[]>([]);
-  useEffect(() => { invoke<EngineBuild[]>("engine_builds").then(setEngines).catch(() => {}); }, []);
+  const [chromiumBuilds, setChromiumBuilds] = useState<EngineBuild[]>([]);
+  const [firefoxBuilds, setFirefoxBuilds] = useState<EngineBuild[]>([]);
+  useEffect(() => {
+    invoke<EngineBuild[]>("engine_builds").then(setChromiumBuilds).catch(() => {});
+    invoke<EngineBuild[]>("firefox_builds").then(setFirefoxBuilds).catch(() => {});
+  }, []);
+  const onFirefox = f.browser_brand === "Firefox";
+  const engines = onFirefox ? firefoxBuilds : chromiumBuilds;
+  const brandOptions = firefoxBuilds.length ? [...BROWSER_BRANDS, "Firefox"] : BROWSER_BRANDS;
   const [osFilter, setOsFilter] = useState<OsPlatform>(
     (currentFp?.platform as OsPlatform) ?? HOST_OS
   );
@@ -2203,8 +2215,11 @@ function InlineEditor({
                 <span className="lbl">Browser</span>
                 <CSSelect
                   value={f.browser_brand || (currentFp?.chrome && BROWSER_BRANDS.includes(currentFp.chrome) ? currentFp.chrome : "Chrome")}
-                  onChange={(v) => u("browser_brand", v)}
-                  options={BROWSER_BRANDS.map((b) => ({ value: b, label: b }))}
+                  onChange={(v) => {
+                    const switched = (v === "Firefox") !== onFirefox;
+                    setDraft({ ...f, browser_brand: v, engine_major: switched ? "" : f.engine_major });
+                  }}
+                  options={brandOptions.map((b) => ({ value: b, label: b === "Firefox" ? "Firefox (beta)" : b }))}
                 />
               </label>
               <label>
@@ -2219,6 +2234,12 @@ function InlineEditor({
                 />
               </label>
             </div>
+          )}
+          {onFirefox && (
+            <p className="ie-note">
+              Firefox profiles run on Camoufox, a Firefox build made for antidetect use. Automation (CDP) and the cookie tools work
+              with Chromium-family profiles only.
+            </p>
           )}
 
           <SelectField
