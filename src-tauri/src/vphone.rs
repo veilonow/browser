@@ -96,13 +96,23 @@ fn phone(id: &str) -> anyhow::Result<Phone> {
     phones().into_iter().find(|p| p.id == id).ok_or_else(|| anyhow::anyhow!("That iPhone is no longer in the list."))
 }
 
-/// File in the phone folder that keeps what vphone.cmd printed on the last start.
-const START_LOG: &str = "veilo-start.log";
+/// What vphone.cmd printed on the phone's last start. Kept in Veilo's own folder: vphone
+/// builds a phone only into an empty folder, so nothing of ours may sit in the phone's.
+fn start_log_path(id: &str) -> anyhow::Result<std::path::PathBuf> {
+    let dir = crate::store::config_root()?.join("vphone-logs");
+    std::fs::create_dir_all(&dir)?;
+    let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' }).collect();
+    Ok(dir.join(format!("{safe}-start.log")))
+}
+
+fn read_start_log(id: &str) -> String {
+    start_log_path(id).and_then(|p| Ok(std::fs::read_to_string(p)?)).unwrap_or_default()
+}
 
 pub fn log_tail(id: &str) -> String {
     let Ok(p) = phone(id) else { return String::new() };
-    let read = |f: &str| std::fs::read_to_string(Path::new(&p.folder).join(f)).unwrap_or_default();
-    combined_log(&read(START_LOG), &read("qemu.err.log"))
+    let qemu = std::fs::read_to_string(Path::new(&p.folder).join("qemu.err.log")).unwrap_or_default();
+    combined_log(&read_start_log(id), &qemu)
 }
 
 /// The launcher's own output first: when it fails before QEMU starts, qemu.err.log is empty.
@@ -144,9 +154,9 @@ pub async fn start(id: &str) -> anyhow::Result<()> {
         cmd.current_dir(dir);
     }
     // Keep the launcher's output: it is the only trace when it fails before QEMU starts.
-    let log_path = Path::new(&p.folder).join(START_LOG);
+    let log_path = start_log_path(id)?;
     let mut log = std::fs::File::create(&log_path)
-        .map_err(|e| anyhow::anyhow!("Can't write to the phone folder {}: {e}", p.folder))?;
+        .map_err(|e| anyhow::anyhow!("Can't write the start log {}: {e}", log_path.display()))?;
     use std::io::Write;
     let _ = writeln!(log, "> {} -VM \"{}\"", inst.launcher, p.folder);
     cmd.stdout(std::process::Stdio::from(log.try_clone()?));
@@ -293,7 +303,7 @@ pub async fn progress(id: &str) -> anyhow::Result<Progress> {
     let tail_start = serial.len().saturating_sub(16 * 1024);
     let text = String::from_utf8_lossy(&serial[tail_start..]);
     let err = std::fs::read_to_string(dir.join("qemu.err.log")).unwrap_or_default();
-    let start = std::fs::read_to_string(dir.join(START_LOG)).unwrap_or_default();
+    let start = read_start_log(id);
     let error = first_error(&err).or_else(|| first_error(&start));
     Ok(Progress {
         running: qemu_running().await,
