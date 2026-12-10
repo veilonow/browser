@@ -2751,3 +2751,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .os-chip:hover { border-color: var(--accent); background: var(--accent-dim); }
 .os-chip.active { background: var(--accent); border-color: var(--accent); color: #fff; box-shadow: 0 1px 6px #6b5bff66; }
 .os-chip-ico { font-size: 13px; line-height: 1; }
+.android-version-pick { display: flex; flex-direction: column; gap: 4px; min-width: 220px; }
+.android-proxy-cell select { min-width: 200px; max-width: 260px; }
+.android-custom-proxy { display: flex; gap: 6px; align-items: center; }
+.android-custom-proxy input { width: 150px; }

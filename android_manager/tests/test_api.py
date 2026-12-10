@@ -303,3 +303,57 @@ def test_setup_install_needs_the_licence_and_reports_parts(tmp_path, monkeypatch
     resp = client.post("/setup/install", json={"accept_licence": False})
     assert resp.status_code == 400
     assert "licence" in resp.json()["detail"]
+
+
+def _avd_app(tmp_path, monkeypatch, calls, installed=()):
+    class FakeAvdService:
+        def __init__(self, data_dir, system_image="", device=""):
+            calls.append(("init", system_image))
+        def create(self, name):
+            calls.append(("create", name))
+        def start(self, name, port):
+            calls.append(("start", name, port))
+
+    monkeypatch.setattr("android_manager.api.AvdService", FakeAvdService)
+    monkeypatch.setattr("android_manager.api.image_installed", lambda image: image in installed)
+    monkeypatch.setattr("android_manager.setup_service.image_installed", lambda image: image in installed)
+    config_path = tmp_path / "android-manager.json"
+    config_path.write_text('{"runtime":"windows_avd","data_dir":"' + str(tmp_path).replace('\\', '\\\\') + '"}', encoding="utf-8")
+    return TestClient(create_app(str(config_path)))
+
+
+def test_phone_is_created_on_the_chosen_android_version(tmp_path, monkeypatch):
+    calls = []
+    a14 = "system-images;android-34;google_apis;x86_64"
+    client = _avd_app(tmp_path, monkeypatch, calls, installed={a14})
+    created = client.post("/instances", json={"name": "old-phone", "image": a14}).json()
+    assert created["image"] == a14
+    assert ("init", a14) in calls
+
+
+def test_phone_on_an_android_version_not_downloaded_is_refused(tmp_path, monkeypatch):
+    calls = []
+    client = _avd_app(tmp_path, monkeypatch, calls, installed=())
+    resp = client.post("/instances", json={"name": "p", "image": "system-images;android-30;google_apis;x86_64"})
+    assert resp.status_code == 400
+    assert "Android 11" in resp.json()["detail"]
+    assert not any(c[0] == "create" for c in calls)
+
+
+def test_setup_lists_android_versions_with_what_is_installed(tmp_path, monkeypatch):
+    calls = []
+    client = _avd_app(tmp_path, monkeypatch, calls, installed={"system-images;android-35;google_apis;x86_64"})
+    versions = client.get("/setup/images").json()["images"]
+    by_api = {v["api"]: v for v in versions}
+    assert by_api[35]["installed"] is True and by_api[35]["label"] == "Android 15"
+    assert by_api[34]["installed"] is False
+
+
+def test_each_phone_keeps_its_own_proxy_choice(tmp_path, monkeypatch):
+    calls = []
+    client = _avd_app(tmp_path, monkeypatch, calls, installed={"system-images;android-35;google_apis;x86_64"})
+    p1 = client.post("/instances", json={"name": "p1"}).json()
+    p2 = client.post("/instances", json={"name": "p2"}).json()
+    assert client.post(f"/instances/{p1['id']}/proxy-choice", json={"proxy_id": "saved:abc"}).json()["proxy_id"] == "saved:abc"
+    assert client.post(f"/instances/{p2['id']}/proxy-choice", json={"proxy_id": "saved:xyz"}).json()["proxy_id"] == "saved:xyz"
+    assert client.post(f"/instances/{p1['id']}/proxy-choice", json={"proxy_id": None}).json()["proxy_id"] is None

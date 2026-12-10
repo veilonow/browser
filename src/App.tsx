@@ -2529,6 +2529,18 @@ function phoneName(name: string): string {
   return name.slice("veilo_android_".length).replace(/_\d{4,5}$/, "").replace(/_/g, "-") || name;
 }
 
+const ANDROID_NAMES: Record<number, string> = { 36: "Android 16", 35: "Android 15", 34: "Android 14", 33: "Android 13", 31: "Android 12", 30: "Android 11", 29: "Android 10" };
+/** "system-images;android-34;google_apis;x86_64" -> "Android 14". */
+function androidLabel(image: string): string {
+  const api = Number(image.split(";")[1]?.replace("android-", ""));
+  return ANDROID_NAMES[api] ?? (api ? `Android API ${api}` : "");
+}
+
+type AndroidImages = {
+  images: { api: number; label: string; image: string; installed: boolean }[];
+  job: { running: boolean; step: string; percent: number; error: string | null; done: boolean };
+};
+
 type AndroidSetupStatus = {
   ready: boolean;
   parts: { id: string; label: string; ok: boolean }[];
@@ -2551,7 +2563,7 @@ function AndroidSetupPanel({ online, onStart, busy, onReady }: { online: boolean
       if (stop) return;
       setSt(v);
       if (wasRunning.current && !v.job.running && v.job.done) {
-        toast.ok("Android is installed");
+        toast.ok(v.job.step || "Android is installed");
         invoke("android_post", { path: "/setup/accel-check", body: {} }).then(() => tick()).catch(() => {});
         onReady();
       }
@@ -2585,7 +2597,7 @@ function AndroidSetupPanel({ online, onStart, busy, onReady }: { online: boolean
     catch (e) { toast.err(String(e)); }
   };
 
-  if (st.ready && !st.job.running) {
+  if (st.ready) {
     return (
       <div className={`card android-setup ${st.accel && !st.accel.ok ? "warn" : ""}`}>
         <div className="android-setup-row">
@@ -2651,10 +2663,10 @@ function AndroidView() {
   const [busy, setBusy] = useState(false);
   const [name, setName] = useState("phone-1");
   const [apkPath, setApkPath] = useState("");
-  const [proxyHost, setProxyHost] = useState("127.0.0.1");
-  const [proxyPort, setProxyPort] = useState("8080");
   const [savedProxies, setSavedProxies] = useState<ProxyEntry[]>([]);
-  const [phoneProxy, setPhoneProxy] = useState<string>(""); // saved proxy id, or "custom"
+  const [customFor, setCustomFor] = useState<Record<string, string>>({}); // phone id -> "host:port" being typed
+  const [images, setImages] = useState<AndroidImages | null>(null);
+  const [newImage, setNewImage] = useState<string>("");
   const reapplied = useRef<Set<string>>(new Set());
   const busyRef = useRef(false);
   const refreshInFlightRef = useRef(false);
@@ -2676,6 +2688,7 @@ function AndroidView() {
       reapplySavedProxies(list.value).catch(() => {});
     }
     invoke<ProxyEntry[]>("proxy_list").then(setSavedProxies).catch(() => {});
+    invoke<AndroidImages>("android_get", { path: "/setup/images" }).then(setImages).catch(() => {});
     refreshInFlightRef.current = false;
   };
 
@@ -2712,7 +2725,7 @@ function AndroidView() {
   };
 
   const createInstance = () => run("Android instance created", async () => {
-    const item = await invoke<AndroidInstance>("android_post", { path: "/instances", body: { name } });
+    const item = await invoke<AndroidInstance>("android_post", { path: "/instances", body: { name, image: chosenImage?.image } });
     if (activeAndroidRuntime === "fake") {
       toast.err("Fake runtime only marks Android as running; no real screen is opened on Windows.");
     } else {
@@ -2760,11 +2773,14 @@ function AndroidView() {
   const reapplySavedProxies = async (list: AndroidInstance[]) => {
     const live = new Set(await invoke<string[]>("android_proxy_fronts").catch(() => [] as string[]));
     for (const item of list) {
-      const id = item.proxy_id?.startsWith("saved:") ? item.proxy_id.slice(6) : null;
-      if (!id || item.status !== "running" || live.has(item.id) || reapplied.current.has(item.id)) continue;
+      if (!item.proxy_id || item.status !== "running" || live.has(item.id) || reapplied.current.has(item.id)) continue;
       reapplied.current.add(item.id);
-      invoke("android_use_saved_proxy", { instanceId: item.id, proxyId: id })
-        .catch(() => reapplied.current.delete(item.id));
+      const saved = item.proxy_id.startsWith("saved:") ? item.proxy_id.slice(6) : null;
+      const [host, port] = item.proxy_id.split(":");
+      const apply = saved
+        ? invoke("android_use_saved_proxy", { instanceId: item.id, proxyId: saved })
+        : invoke("android_post", { path: `/instances/${item.id}/set-proxy`, body: { host, port: Number(port), proxy_id: item.proxy_id } });
+      apply.catch(() => reapplied.current.delete(item.id));
     }
   };
 
@@ -2775,18 +2791,38 @@ function AndroidView() {
     return p ? p.name : "Removed proxy";
   };
 
-  const setProxy = (item: AndroidInstance) => run("Proxy assigned", async () => {
-    if (phoneProxy && phoneProxy !== "custom") {
-      const r = await invoke<{ exit_ip?: string }>("android_use_saved_proxy", { instanceId: item.id, proxyId: phoneProxy });
-      if (r.exit_ip) toast.ok(`The phone now browses from ${r.exit_ip}`);
+  // Each phone has its own proxy. A running phone switches now; a phone that is off keeps
+  // the choice and gets it when it boots (see reapplySavedProxies).
+  const chooseProxy = (item: AndroidInstance, choice: string) => run(choice ? "Proxy set" : "Proxy removed", async () => {
+    const on = item.status === "running";
+    reapplied.current.delete(item.id);
+    if (!choice) {
+      if (on) await invoke("android_clear_proxy", { instanceId: item.id });
+      else await invoke("android_post", { path: `/instances/${item.id}/proxy-choice`, body: { proxy_id: null } });
       return;
     }
-    await invoke("android_post", {
-      path: `/instances/${item.id}/set-proxy`,
-      body: { host: proxyHost, port: Number(proxyPort), proxy_id: `${proxyHost}:${proxyPort}` },
-    });
+    if (choice.startsWith("saved:")) {
+      if (on) {
+        const r = await invoke<{ exit_ip?: string }>("android_use_saved_proxy", { instanceId: item.id, proxyId: choice.slice(6) });
+        if (r.exit_ip) toast.ok(`${phoneName(item.name)} now browses from ${r.exit_ip}`);
+      } else {
+        await invoke("android_post", { path: `/instances/${item.id}/proxy-choice`, body: { proxy_id: choice } });
+      }
+      return;
+    }
+    const m = choice.trim().match(/^([^\s:]+):(\d{1,5})$/);
+    if (!m) throw new Error("Type the proxy as host:port, for example 127.0.0.1:8080");
+    if (on) await invoke("android_post", { path: `/instances/${item.id}/set-proxy`, body: { host: m[1], port: Number(m[2]), proxy_id: `${m[1]}:${m[2]}` } });
+    else await invoke("android_post", { path: `/instances/${item.id}/proxy-choice`, body: { proxy_id: `${m[1]}:${m[2]}` } });
+    setCustomFor(({ [item.id]: _, ...rest }) => rest);
   });
-  const proxyReady = phoneProxy !== "" && (phoneProxy !== "custom" || (proxyHost.trim() !== "" && Number(proxyPort) > 0));
+
+  const installedImages = images?.images.filter((i) => i.installed) ?? [];
+  const chosenImage = images?.images.find((i) => i.image === newImage) ?? installedImages[0] ?? null;
+  const imageJob = images?.job;
+  const downloadImage = (api: number) => run("Download started", async () => {
+    setImages(await invoke<AndroidImages>("android_post", { path: "/setup/install-image", body: { api } }));
+  }, false);
 
   const openScreenshot = (item: AndroidInstance) => run("Screenshot captured", async () => {
     const path = await invoke<string>("android_screenshot", { path: `/instances/${item.id}/screenshot` });
@@ -2867,32 +2903,33 @@ function AndroidView() {
 
       <div className="form-row android-create-row">
         <Field label="Name" value={name} onChange={setName} />
-        <button className="btn-primary" onClick={createInstance} disabled={busy || !managerOnline || !name.trim()}><IconPhone /> Create device</button>
+        <label className="android-version-pick">
+          <span className="lbl">Android version</span>
+          <select value={chosenImage?.image ?? newImage} onChange={(e) => setNewImage(e.target.value)} disabled={!images}>
+            {(images?.images ?? []).map((i) => (
+              <option key={i.image} value={i.image}>{i.label}{i.installed ? "" : " · download first (about 1.5 GB)"}</option>
+            ))}
+          </select>
+        </label>
+        {chosenImage && !chosenImage.installed ? (
+          <button className="btn-primary" onClick={() => downloadImage(chosenImage.api)} disabled={busy || !managerOnline || imageJob?.running}>
+            Download {chosenImage.label}
+          </button>
+        ) : (
+          <button className="btn-primary" onClick={createInstance} disabled={busy || !managerOnline || !name.trim() || !chosenImage}><IconPhone /> Create phone</button>
+        )}
       </div>
+
+      {imageJob?.running && (
+        <div className="android-setup-progress" style={{ marginBottom: 12 }}>
+          <UsageBar share={imageJob.percent / 100} left={imageJob.step} right={`${imageJob.percent}%`} />
+        </div>
+      )}
+      {imageJob?.error && !imageJob.running && <p className="small" style={{ color: "var(--err)" }}>Download stopped: {imageJob.error}</p>}
 
       <div className="android-tools">
         <Field label="APK path" value={apkPath} onChange={setApkPath} />
         <button className="btn-ghost" onClick={chooseApk} disabled={busy}>Browse</button>
-        <label className="android-proxy-pick">
-          <span className="lbl">Proxy for phones</span>
-          <select value={phoneProxy} onChange={(e) => setPhoneProxy(e.target.value)}>
-            <option value="">Choose a proxy…</option>
-            {savedProxies.length > 0 && (
-              <optgroup label="My proxies">
-                {savedProxies.map((p) => (
-                  <option key={p.id} value={p.id}>{p.name} · {p.kind.toUpperCase()}{p.country ? ` · ${p.country}` : ""}</option>
-                ))}
-              </optgroup>
-            )}
-            <option value="custom">Proxy on this PC or address (host:port)…</option>
-          </select>
-        </label>
-        {phoneProxy === "custom" && (
-          <>
-            <Field label="Proxy host" value={proxyHost} onChange={setProxyHost} />
-            <Field label="Proxy port" value={proxyPort} onChange={setProxyPort} />
-          </>
-        )}
       </div>
 
       <div className="table-wrap android-table-wrap">
@@ -2903,9 +2940,38 @@ function AndroidView() {
           <tbody>
             {instances.map((item) => (
               <tr key={item.id}>
-                <td title={`${item.name} · ${item.image} · ADB ${item.adb_host}:${item.adb_port}`}>{phoneName(item.name)}</td>
+                <td title={`${item.name} · ${item.image} · ADB ${item.adb_host}:${item.adb_port}`}>{phoneName(item.name)}<div className="muted small">{androidLabel(item.image)}</div></td>
                 <td><span className={`status-pill status-${item.status.toLowerCase()}`}>{item.status === "running" ? "on" : "off"}</span></td>
-                <td className={item.proxy_id?.startsWith("saved:") ? "" : "mono"}>{proxyLabel(item.proxy_id)}</td>
+                <td className="android-proxy-cell">
+                  {customFor[item.id] !== undefined ? (
+                    <div className="android-custom-proxy">
+                      <input className="mono" autoFocus placeholder="127.0.0.1:8080" value={customFor[item.id]}
+                        onChange={(e) => setCustomFor({ ...customFor, [item.id]: e.target.value })}
+                        onKeyDown={(e) => { if (e.key === "Enter") chooseProxy(item, customFor[item.id]); if (e.key === "Escape") setCustomFor(({ [item.id]: _, ...rest }) => rest); }} />
+                      <button className="btn-primary btn-sm" onClick={() => chooseProxy(item, customFor[item.id])} disabled={busy}>Set</button>
+                    </div>
+                  ) : (
+                    <select value={item.proxy_id && !item.proxy_id.startsWith("saved:") ? "__custom_current" : (item.proxy_id ?? "")}
+                      disabled={busy || !managerOnline} title="This phone's own proxy"
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v === "__custom") setCustomFor({ ...customFor, [item.id]: item.proxy_id && !item.proxy_id.startsWith("saved:") ? item.proxy_id : "127.0.0.1:" });
+                        else if (v !== "__custom_current") chooseProxy(item, v);
+                      }}>
+                      <option value="">No proxy (direct)</option>
+                      {savedProxies.length > 0 && (
+                        <optgroup label="My proxies">
+                          {savedProxies.map((p) => <option key={p.id} value={`saved:${p.id}`}>{p.name} · {p.kind.toUpperCase()}</option>)}
+                        </optgroup>
+                      )}
+                      {item.proxy_id?.startsWith("saved:") && !savedProxies.some((p) => `saved:${p.id}` === item.proxy_id) && (
+                        <option value={item.proxy_id}>{proxyLabel(item.proxy_id)}</option>
+                      )}
+                      {item.proxy_id && !item.proxy_id.startsWith("saved:") && <option value="__custom_current">{item.proxy_id}</option>}
+                      <option value="__custom">Type an address (host:port)…</option>
+                    </select>
+                  )}
+                </td>
                 <td>{new Date(item.created_at).toLocaleString()}</td>
                 <td>
                   <div className="row-actions">
@@ -2915,9 +2981,6 @@ function AndroidView() {
                           title="Open the phone's screen in a window. Closing that window leaves the phone running.">Show screen</button>
                         <button className="btn-ghost btn-sm" onClick={() => run("Phone turned off", () => invoke("android_post", { path: `/instances/${item.id}/stop`, body: {} }))} disabled={busy || !managerOnline}
                           title="Shut the phone down. Its apps and data are kept.">Turn off</button>
-                        <button className="btn-ghost btn-sm" onClick={() => setProxy(item)} disabled={busy || !managerOnline || !proxyReady}
-                          title={proxyReady ? "Give this phone the proxy chosen above" : "Choose a proxy above first"}>Use proxy</button>
-                        {item.proxy_id && <button className="btn-ghost btn-sm" onClick={() => run("Proxy removed", () => invoke("android_clear_proxy", { instanceId: item.id }))} disabled={busy || !managerOnline}>Remove proxy</button>}
                         <button className="btn-ghost btn-sm" onClick={() => installApk(item)} disabled={busy || !managerOnline}
                           title={apkPath.trim() ? "Install the APK chosen above" : "Pick an APK file and install it"}>Install APK</button>
                         <button className="btn-ghost btn-sm" onClick={() => openScreenshot(item)} disabled={busy || !managerOnline}>Screenshot</button>

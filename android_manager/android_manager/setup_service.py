@@ -25,6 +25,33 @@ CMDLINE_TOOLS_SHA256 = "4d6931209eebb1bfb7c7e8b240a6a3cb3ab24479ea294f3539429574
 SCRCPY_LATEST = "https://api.github.com/repos/Genymobile/scrcpy/releases/latest"
 LICENCE_URL = "https://developer.android.com/studio/terms"
 
+# (API level, name customers know). Google APIs x86_64 images, which run fast on PCs.
+ANDROID_VERSIONS = [(36, "Android 16"), (35, "Android 15"), (34, "Android 14"), (33, "Android 13"),
+                    (31, "Android 12"), (30, "Android 11"), (29, "Android 10")]
+
+
+def image_for(api: int) -> str:
+    return f"system-images;android-{api};google_apis;x86_64"
+
+
+def android_label(image: str) -> str:
+    try:
+        api = int(image.split(";")[1].removeprefix("android-"))
+    except (IndexError, ValueError):
+        return image
+    return next((label for a, label in ANDROID_VERSIONS if a == api), f"Android API {api}")
+
+
+def image_installed(image: str) -> bool:
+    from android_manager.tool_locator import android_sdk_roots
+
+    parts = image.split(";")
+    if len(parts) != 4:
+        return False
+    rel = Path("system-images") / parts[1] / parts[2] / parts[3]
+    return any((r / rel / "system.img").exists() or (r / rel / "package.xml").exists() for r in android_sdk_roots())
+
+
 Fetch = Callable[[str, Path | None, Callable[[int, int], None] | None], bytes]
 
 
@@ -211,13 +238,43 @@ class SetupService:
             raise RuntimeError("sdkmanager was not found after installing the Android SDK tools.")
         return found
 
-    def _sdk_packages(self) -> None:
+    def images(self) -> dict[str, object]:
+        with self._lock:
+            job = dict(self._job)
+        return {
+            "images": [{"api": api, "label": label, "image": image_for(api), "installed": image_installed(image_for(api))}
+                       for api, label in ANDROID_VERSIONS],
+            "job": job,
+        }
+
+    def start_image(self, api: int) -> None:
+        """Downloads one more Android version (about 1.5 GB) in the background."""
+        if api not in {a for a, _ in ANDROID_VERSIONS}:
+            raise RuntimeError("Unknown Android version.")
+        if not self.status()["ready"]:
+            raise RuntimeError("Set up Android first.")
+        with self._lock:
+            if self._job.get("running"):
+                raise RuntimeError("Another download is still running. Wait for it to finish.")
+            self._job = {"running": True, "step": f"Downloading {android_label(image_for(api))}", "percent": 0, "error": None, "done": False}
+
+        def run() -> None:
+            try:
+                self._sdk_packages([image_for(api)], f"Downloading {android_label(image_for(api))} (about 1.5 GB)")
+                self._set(running=False, done=True, step=f"{android_label(image_for(api))} is ready", percent=100)
+            except Exception as e:  # shown to the customer
+                self._set(running=False, error=str(e))
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _sdk_packages(self, packages: list[str] | None = None, label: str | None = None) -> None:
         sm = self._sdkmanager()
         self._set(step="Accepting the Android SDK licence", percent=15)
         subprocess.run([sm, f"--sdk_root={self.sdk}", "--licenses"], input="y\n" * 20, text=True,
                        capture_output=True, env=self._sdk_env(), check=False, **_hidden())
-        self._set(step="Downloading Android Emulator and the Android system image (about 2 GB)", percent=16)
-        proc = subprocess.Popen([sm, f"--sdk_root={self.sdk}", "platform-tools", "emulator", self.system_image],
+        self._set(step=label or "Downloading Android Emulator and the Android system image (about 2 GB)", percent=16)
+        packages = packages or ["platform-tools", "emulator", self.system_image]
+        proc = subprocess.Popen([sm, f"--sdk_root={self.sdk}", *packages],
                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.PIPE, text=True,
                                 env=self._sdk_env(), **_hidden())
         assert proc.stdout is not None

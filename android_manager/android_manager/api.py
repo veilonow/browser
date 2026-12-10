@@ -17,7 +17,7 @@ from android_manager.docker_service import DockerService
 from android_manager.models import AndroidInstanceCreate
 from android_manager.ports import allocate_adb_port
 from android_manager.scrcpy_service import ScrcpyService
-from android_manager.setup_service import SetupService
+from android_manager.setup_service import SetupService, android_label, image_installed
 from android_manager.storage import AndroidStore
 from android_manager.validator import validate_host
 
@@ -30,6 +30,14 @@ class InstanceCreateRequest(BaseModel):
 
 class ApkInstallRequest(BaseModel):
     apk_path: str
+
+
+class ProxyChoiceRequest(BaseModel):
+    proxy_id: str | None = None
+
+
+class ImageInstallRequest(BaseModel):
+    api: int
 
 
 class SetupInstallRequest(BaseModel):
@@ -75,8 +83,8 @@ def _allocate_port(store: AndroidStore, cfg: AndroidManagerConfig) -> int:
             return port
     raise HTTPException(status_code=409, detail="no free Android emulator ports available")
 
-def _avd(cfg: AndroidManagerConfig) -> AvdService:
-    return AvdService(cfg.data_dir, cfg.avd_system_image, cfg.avd_device)
+def _avd(cfg: AndroidManagerConfig, image: str | None = None) -> AvdService:
+    return AvdService(cfg.data_dir, image or cfg.avd_system_image, cfg.avd_device)
 
 def _sync_windows_avds(store: AndroidStore, cfg: AndroidManagerConfig) -> None:
     service = _avd(cfg)
@@ -135,6 +143,26 @@ def create_app(config_path: str | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail=str(err)) from err
         return setup.status()
 
+    @app.get("/setup/images")
+    def setup_images() -> dict[str, object]:
+        return setup.images()
+
+    @app.post("/setup/install-image")
+    def setup_install_image(body: ImageInstallRequest) -> dict[str, object]:
+        try:
+            setup.start_image(body.api)
+        except RuntimeError as err:
+            raise HTTPException(status_code=400, detail=str(err)) from err
+        return setup.images()
+
+    @app.post("/instances/{instance_id}/proxy-choice")
+    def proxy_choice(instance_id: str, body: ProxyChoiceRequest) -> dict[str, object]:
+        """Remembers which proxy a phone should use; the app applies it while the phone runs."""
+        try:
+            return asdict(_store(config_path).set_proxy(instance_id, body.proxy_id))
+        except KeyError as e:
+            raise _not_found(e)
+
     @app.post("/setup/accel-check")
     def setup_accel_check() -> dict[str, object]:
         return setup.check_acceleration()
@@ -176,8 +204,10 @@ def create_app(config_path: str | None = None) -> FastAPI:
             volume_name = f"{container_name}_data"
             if store.get_by_container_name(container_name) is not None:
                 raise HTTPException(status_code=409, detail="Android instance already exists. Use Import devices to attach existing AVDs.")
-            image = cfg.avd_system_image
-            service = _avd(cfg)
+            image = body.image or cfg.avd_system_image
+            if body.image and not image_installed(body.image):
+                raise HTTPException(status_code=400, detail=f"{android_label(body.image)} is not downloaded yet. Download it first.")
+            service = _avd(cfg, image)
             try:
                 service.create(container_name)
                 service.start(container_name, port)
