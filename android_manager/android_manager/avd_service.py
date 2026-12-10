@@ -307,6 +307,9 @@ class AvdService:
 
     def set_http_proxy(self, console_port: int, host: str, port: int) -> None:
         self.require_ready(console_port)
+        # The emulator reaches the PC's own 127.0.0.1 at 10.0.2.2.
+        if host.strip().lower() in {"127.0.0.1", "localhost", "::1"}:
+            host = "10.0.2.2"
         self.runner([self._tool("adb"), "-s", self.serial(console_port), "shell", "settings", "put", "global", "http_proxy", f"{host}:{port}"], check=True)
 
     def clear_http_proxy(self, console_port: int) -> None:

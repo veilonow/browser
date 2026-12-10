@@ -182,6 +182,36 @@ pub fn client_config(link: &str, port: u16) -> Result<Value> {
     }))
 }
 
+/// Xray outbound for any saved proxy: VLESS links, or SOCKS5/HTTP(S) with optional login.
+pub fn proxy_outbound(p: &crate::proxy::ProxyEntry) -> Result<Value> {
+    use crate::proxy::ProxyKind;
+    if p.kind == ProxyKind::Vless {
+        return vless_outbound(&p.link);
+    }
+    let mut server = json!({ "address": p.host, "port": p.port });
+    if !p.username.is_empty() || !p.password.is_empty() {
+        server["users"] = json!([{ "user": p.username, "pass": p.password }]);
+    }
+    Ok(match p.kind {
+        ProxyKind::Socks5 => json!({ "protocol": "socks", "settings": { "servers": [server] } }),
+        ProxyKind::Http => json!({ "protocol": "http", "settings": { "servers": [server] } }),
+        ProxyKind::Https => json!({
+            "protocol": "http", "settings": { "servers": [server] },
+            "streamSettings": { "security": "tls", "tlsSettings": { "serverName": p.host } },
+        }),
+        ProxyKind::Vless => unreachable!(),
+    })
+}
+
+/// No-auth HTTP proxy on `listen`:port in front of `p`, for Android's system proxy setting.
+pub fn http_front_config(p: &crate::proxy::ProxyEntry, listen: &str, port: u16) -> Result<Value> {
+    Ok(json!({
+        "log": { "loglevel": "warning" },
+        "inbounds": [{ "listen": listen, "port": port, "protocol": "http", "settings": {} }],
+        "outbounds": [proxy_outbound(p)?],
+    }))
+}
+
 /// Running Xray for one profile or test; the child is killed when this drops.
 pub struct XrayTunnel {
     pub addr: SocketAddr,
@@ -190,12 +220,23 @@ pub struct XrayTunnel {
 }
 
 pub async fn start(link: &str) -> Result<XrayTunnel> {
+    let port = free_port()?;
+    run(client_config(link, port)?, port).await
+}
+
+/// HTTP front for a saved proxy (see `http_front_config`), on a free local port.
+pub async fn start_http_front(p: &crate::proxy::ProxyEntry) -> Result<XrayTunnel> {
+    let port = free_port()?;
+    run(http_front_config(p, "127.0.0.1", port)?, port).await
+}
+
+fn free_port() -> Result<u16> {
+    let l = std::net::TcpListener::bind("127.0.0.1:0")?;
+    Ok(l.local_addr()?.port())
+}
+
+async fn run(cfg: Value, port: u16) -> Result<XrayTunnel> {
     let exe = ensure_installed().await?;
-    let port = {
-        let l = std::net::TcpListener::bind("127.0.0.1:0")?;
-        l.local_addr()?.port()
-    };
-    let cfg = client_config(link, port)?;
     let mut file = tempfile::Builder::new().prefix("veilo-xray-").suffix(".json").tempfile()?;
     std::io::Write::write_all(&mut file, serde_json::to_string(&cfg)?.as_bytes())?;
     let path = file.into_temp_path();
@@ -231,6 +272,30 @@ mod tests {
     use super::*;
 
     const REALITY: &str = "vless://5f0c0f6e-1111-4c7a-9d0e-2a1b3c4d5e6f@vpn.example.com:443?type=tcp&security=reality&pbk=Xk2pubkey&fp=chrome&sni=www.microsoft.com&sid=6ba85179&spx=%2F&flow=xtls-rprx-vision#Veilo%20%F0%9F%87%A9%F0%9F%87%AA%20Germany";
+
+    fn entry(kind: crate::proxy::ProxyKind, user: &str) -> crate::proxy::ProxyEntry {
+        crate::proxy::ProxyEntry {
+            id: "p1".into(), name: "x".into(), kind, host: "1.2.3.4".into(), port: 1080,
+            username: user.into(), password: if user.is_empty() { String::new() } else { "pw".into() },
+            country: String::new(), notes: String::new(), link: String::new(),
+        }
+    }
+
+    #[test]
+    fn http_front_carries_the_proxy_login_to_xray() {
+        use crate::proxy::ProxyKind;
+        let c = http_front_config(&entry(ProxyKind::Socks5, "bob"), "127.0.0.1", 4100).unwrap();
+        assert_eq!(c["inbounds"][0], json!({ "listen": "127.0.0.1", "port": 4100, "protocol": "http", "settings": {} }));
+        assert_eq!(c["outbounds"][0], json!({ "protocol": "socks", "settings": { "servers": [
+            { "address": "1.2.3.4", "port": 1080, "users": [{ "user": "bob", "pass": "pw" }] }] } }));
+        let h = proxy_outbound(&entry(ProxyKind::Http, "")).unwrap();
+        assert_eq!(h, json!({ "protocol": "http", "settings": { "servers": [{ "address": "1.2.3.4", "port": 1080 }] } }));
+        let s = proxy_outbound(&entry(ProxyKind::Https, "")).unwrap();
+        assert_eq!(s["streamSettings"]["security"], "tls");
+        let mut v = entry(ProxyKind::Vless, "");
+        v.link = REALITY.into();
+        assert_eq!(proxy_outbound(&v).unwrap()["protocol"], "vless");
+    }
 
     #[test]
     fn reality_link_maps_to_vless_outbound() {

@@ -358,3 +358,47 @@ pub fn unwrap_post_body(value: Option<Value>) -> Option<Value> {
         },
     )
 }
+
+static PHONE_PROXIES: OnceLock<Mutex<std::collections::HashMap<String, crate::xray::XrayTunnel>>> = OnceLock::new();
+
+/// Local HTTP fronts for phones using a saved proxy; dropping one stops its Xray.
+fn phone_proxies() -> &'static Mutex<std::collections::HashMap<String, crate::xray::XrayTunnel>> {
+    PHONE_PROXIES.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+/// Points a phone at one of the saved proxies (any kind, with or without login) through a
+/// local Xray HTTP front, since Android's system proxy only takes a plain HTTP host:port.
+#[tauri::command]
+pub async fn android_use_saved_proxy(instance_id: String, proxy_id: String) -> Result<Value, String> {
+    let p = crate::proxy::get(&proxy_id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "That proxy no longer exists in your proxy list.".to_string())?;
+    let front = crate::xray::start_http_front(&p).await.map_err(|e| format!("{e:#}"))?;
+    let port = front.addr.port();
+    let body = serde_json::json!({ "host": "127.0.0.1", "port": port, "proxy_id": format!("saved:{proxy_id}") });
+    let path = format!("/instances/{instance_id}/set-proxy");
+    let (value, status) = android_request_json("POST", &path, Some(body)).await?;
+    if !status.is_success() {
+        return Err(value.get("detail").and_then(|d| d.as_str()).unwrap_or("The phone did not accept the proxy").to_string());
+    }
+    phone_proxies().lock().await.insert(instance_id, front);
+    Ok(value)
+}
+
+/// Clears a phone's proxy and stops its local front, if it had one.
+#[tauri::command]
+pub async fn android_clear_proxy(instance_id: String) -> Result<Value, String> {
+    phone_proxies().lock().await.remove(&instance_id);
+    let (value, status) =
+        android_request_json("POST", &format!("/instances/{instance_id}/clear-proxy"), Some(serde_json::json!({}))).await?;
+    if !status.is_success() {
+        return Err(value.get("detail").and_then(|d| d.as_str()).unwrap_or("Could not clear the proxy").to_string());
+    }
+    Ok(value)
+}
+
+/// Which phones have a live saved-proxy front in this app session.
+#[tauri::command]
+pub async fn android_proxy_fronts() -> Vec<String> {
+    phone_proxies().lock().await.keys().cloned().collect()
+}

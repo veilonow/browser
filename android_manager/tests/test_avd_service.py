@@ -190,3 +190,28 @@ def test_avd_service_reports_offline_state_and_blocks_proxy(tmp_path):
         assert "emulator-5556 is offline" in str(err)
     else:
         raise AssertionError("offline emulator should not accept proxy changes")
+
+
+def test_avd_proxy_on_this_pc_is_reached_through_the_emulator_host_alias(tmp_path):
+    # Inside the emulator 127.0.0.1 is the phone itself; the PC is 10.0.2.2.
+    calls = []
+
+    class Runner:
+        def __call__(self, args, **kwargs):
+            calls.append(args)
+
+            class Result:
+                stdout = ""
+            result = Result()
+            if args == ["adb", "devices", "-l"]:
+                result.stdout = "List of devices attached\nemulator-5556 device\n"
+            elif args[-1] == "sys.boot_completed":
+                result.stdout = "1\n"
+            return result
+
+    service = AvdService(data_dir=str(tmp_path), runner=Runner(), which=lambda name: name)
+    service.set_http_proxy(5556, "127.0.0.1", 8080)
+    service.set_http_proxy(5556, "localhost", 9000)
+    service.set_http_proxy(5556, "proxy.example.com", 3128)
+    sets = [c[-1] for c in calls if c[-3:-1] == ["global", "http_proxy"]]
+    assert sets == ["10.0.2.2:8080", "10.0.2.2:9000", "proxy.example.com:3128"]

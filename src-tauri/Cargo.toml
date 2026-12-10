@@ -1,6 +1,6 @@
 [package]
 name = "veilo-browser"
-version = "0.1.15"
+version = "0.1.16"
 description = "Veilo Browser - antidetect browser for Veilo proxies"
 authors = ["Veilo"]
 license = "MIT"
