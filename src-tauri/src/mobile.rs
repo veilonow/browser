@@ -36,22 +36,72 @@ const fn android(id: &'static str, label: &'static str, model: &'static str, wid
 }
 
 pub const DEVICES: &[MobileDevice] = &[
-    ios("iphone-se-3", "iPhone SE (3rd gen)", 375, 667, 2.0),
-    ios("iphone-13", "iPhone 13", 390, 844, 3.0),
-    ios("iphone-14", "iPhone 14", 390, 844, 3.0),
-    ios("iphone-15", "iPhone 15", 393, 852, 3.0),
-    ios("iphone-15-pro-max", "iPhone 15 Pro Max", 430, 932, 3.0),
-    ios("iphone-16", "iPhone 16", 393, 852, 3.0),
-    ios("iphone-16-pro", "iPhone 16 Pro", 402, 874, 3.0),
+    // iPhones that run iOS 26, so the frozen Safari 26 User-Agent fits every one.
+    ios("iphone-17-pro-max", "iPhone 17 Pro Max", 440, 956, 3.0),
+    ios("iphone-17-pro", "iPhone 17 Pro", 402, 874, 3.0),
+    ios("iphone-17", "iPhone 17", 402, 874, 3.0),
+    ios("iphone-air", "iPhone Air", 420, 912, 3.0),
+    ios("iphone-16e", "iPhone 16e", 390, 844, 3.0),
     ios("iphone-16-pro-max", "iPhone 16 Pro Max", 440, 956, 3.0),
-    ipad("ipad-air-11-m2", "iPad Air 11 (M2)", 820, 1180),
+    ios("iphone-16-pro", "iPhone 16 Pro", 402, 874, 3.0),
+    ios("iphone-16-plus", "iPhone 16 Plus", 430, 932, 3.0),
+    ios("iphone-16", "iPhone 16", 393, 852, 3.0),
+    ios("iphone-15-pro-max", "iPhone 15 Pro Max", 430, 932, 3.0),
+    ios("iphone-15-pro", "iPhone 15 Pro", 393, 852, 3.0),
+    ios("iphone-15-plus", "iPhone 15 Plus", 430, 932, 3.0),
+    ios("iphone-15", "iPhone 15", 393, 852, 3.0),
+    ios("iphone-14-pro-max", "iPhone 14 Pro Max", 430, 932, 3.0),
+    ios("iphone-14-pro", "iPhone 14 Pro", 393, 852, 3.0),
+    ios("iphone-14-plus", "iPhone 14 Plus", 428, 926, 3.0),
+    ios("iphone-14", "iPhone 14", 390, 844, 3.0),
+    ios("iphone-13-pro-max", "iPhone 13 Pro Max", 428, 926, 3.0),
+    ios("iphone-13-pro", "iPhone 13 Pro", 390, 844, 3.0),
+    ios("iphone-13", "iPhone 13", 390, 844, 3.0),
+    ios("iphone-13-mini", "iPhone 13 mini", 375, 812, 3.0),
+    ios("iphone-12-pro-max", "iPhone 12 Pro Max", 428, 926, 3.0),
+    ios("iphone-12-pro", "iPhone 12 Pro", 390, 844, 3.0),
+    ios("iphone-12", "iPhone 12", 390, 844, 3.0),
+    ios("iphone-12-mini", "iPhone 12 mini", 375, 812, 3.0),
+    ios("iphone-11-pro-max", "iPhone 11 Pro Max", 414, 896, 3.0),
+    ios("iphone-11-pro", "iPhone 11 Pro", 375, 812, 3.0),
+    ios("iphone-11", "iPhone 11", 414, 896, 2.0),
+    ios("iphone-se-3", "iPhone SE (3rd gen)", 375, 667, 2.0),
+    ios("iphone-se-2", "iPhone SE (2nd gen)", 375, 667, 2.0),
     ipad("ipad-pro-13-m4", "iPad Pro 13 (M4)", 1032, 1376),
-    android("pixel-8", "Google Pixel 8", "Pixel 8", 412, 915, 2.625, "ARM", "Mali-G715"),
+    ipad("ipad-pro-11-m4", "iPad Pro 11 (M4)", 834, 1210),
+    ipad("ipad-pro-12-9-6", "iPad Pro 12.9 (6th gen)", 1024, 1366),
+    ipad("ipad-pro-11-4", "iPad Pro 11 (4th gen)", 834, 1194),
+    ipad("ipad-air-13-m2", "iPad Air 13 (M2)", 1024, 1366),
+    ipad("ipad-air-11-m2", "iPad Air 11 (M2)", 820, 1180),
+    ipad("ipad-11", "iPad (A16)", 820, 1180),
+    ipad("ipad-10", "iPad (10th gen)", 820, 1180),
+    ipad("ipad-mini-7", "iPad mini (A17 Pro)", 744, 1133),
+    ipad("ipad-mini-6", "iPad mini (6th gen)", 744, 1133),
+    // Samsung models are the Snapdragon variants, so the Adreno GPU matches the model.
     android("pixel-9", "Google Pixel 9", "Pixel 9", 412, 924, 2.625, "ARM", "Mali-G715"),
-    android("galaxy-s24", "Samsung Galaxy S24", "SM-S921B", 360, 780, 3.0, "Qualcomm", "Adreno (TM) 750"),
+    android("pixel-8a", "Google Pixel 8a", "Pixel 8a", 412, 915, 2.625, "ARM", "Mali-G715"),
+    android("pixel-8", "Google Pixel 8", "Pixel 8", 412, 915, 2.625, "ARM", "Mali-G715"),
+    android("pixel-7-pro", "Google Pixel 7 Pro", "Pixel 7 Pro", 412, 892, 3.5, "ARM", "Mali-G710"),
+    android("pixel-7a", "Google Pixel 7a", "Pixel 7a", 412, 915, 2.625, "ARM", "Mali-G710"),
+    android("pixel-7", "Google Pixel 7", "Pixel 7", 412, 915, 2.625, "ARM", "Mali-G710"),
+    android("pixel-6a", "Google Pixel 6a", "Pixel 6a", 412, 915, 2.625, "ARM", "Mali-G78"),
+    android("pixel-6", "Google Pixel 6", "Pixel 6", 412, 915, 2.625, "ARM", "Mali-G78"),
+    android("galaxy-s25-ultra", "Samsung Galaxy S25 Ultra", "SM-S938B", 412, 891, 3.5, "Qualcomm", "Adreno (TM) 830"),
+    android("galaxy-s25", "Samsung Galaxy S25", "SM-S931B", 360, 780, 3.0, "Qualcomm", "Adreno (TM) 830"),
+    android("galaxy-s24-ultra", "Samsung Galaxy S24 Ultra", "SM-S928B", 384, 832, 3.75, "Qualcomm", "Adreno (TM) 750"),
+    android("galaxy-s24", "Samsung Galaxy S24", "SM-S921U", 360, 780, 3.0, "Qualcomm", "Adreno (TM) 750"),
+    android("galaxy-s23-ultra", "Samsung Galaxy S23 Ultra", "SM-S918B", 384, 824, 3.75, "Qualcomm", "Adreno (TM) 740"),
     android("galaxy-s23", "Samsung Galaxy S23", "SM-S911B", 360, 780, 3.0, "Qualcomm", "Adreno (TM) 740"),
+    android("galaxy-s22-ultra", "Samsung Galaxy S22 Ultra", "SM-S908U", 384, 854, 3.75, "Qualcomm", "Adreno (TM) 730"),
+    android("galaxy-s22", "Samsung Galaxy S22", "SM-S901U", 360, 780, 3.0, "Qualcomm", "Adreno (TM) 730"),
+    android("galaxy-s21", "Samsung Galaxy S21", "SM-G991U", 360, 800, 3.0, "Qualcomm", "Adreno (TM) 660"),
     android("galaxy-a54", "Samsung Galaxy A54", "SM-A546B", 412, 892, 2.625, "ARM", "Mali-G68"),
+    android("galaxy-a35", "Samsung Galaxy A35", "SM-A356B", 412, 892, 2.625, "ARM", "Mali-G68"),
+    android("galaxy-a53", "Samsung Galaxy A53", "SM-A536B", 412, 915, 2.625, "ARM", "Mali-G68"),
+    android("galaxy-a52", "Samsung Galaxy A52", "SM-A525F", 412, 915, 2.625, "Qualcomm", "Adreno (TM) 618"),
     android("redmi-note-13", "Xiaomi Redmi Note 13", "23129RAA4G", 393, 873, 2.75, "Qualcomm", "Adreno (TM) 610"),
+    android("redmi-note-12", "Xiaomi Redmi Note 12", "23021RAAEG", 393, 873, 2.75, "Qualcomm", "Adreno (TM) 610"),
+    android("oneplus-nord-ce3-lite", "OnePlus Nord CE 3 Lite", "CPH2465", 412, 915, 2.625, "Qualcomm", "Adreno (TM) 619"),
 ];
 
 pub fn device(id: &str) -> Option<&'static MobileDevice> {
@@ -221,5 +271,22 @@ mod sample {
     fn print_page_script() {
         let id = std::env::var("VEILO_MOBILE_JS").unwrap();
         print!("{}", super::device(&id).unwrap().page_script());
+    }
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::*;
+
+    #[test]
+    fn device_ids_are_unique_and_ipads_are_wider_than_phones() {
+        let mut ids: Vec<&str> = DEVICES.iter().map(|d| d.id).collect();
+        ids.sort();
+        ids.dedup();
+        assert_eq!(ids.len(), DEVICES.len());
+        for d in DEVICES {
+            assert!(d.height > d.width, "{} must be portrait", d.id);
+            assert_eq!(d.ipad, d.width >= 744, "{} phone/tablet size", d.id);
+        }
     }
 }
