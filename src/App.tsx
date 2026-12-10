@@ -2675,6 +2675,7 @@ function TrafficView() {
   const [cfg, setCfg] = useState<InterceptCfg>({ on: false, filter: "", types: ["Document", "XHR", "Fetch"] });
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
+  const [pollError, setPollError] = useState<string | null>(null);
   const [sel, setSel] = useState<TrafficEntry | null>(null);
   const [body, setBody] = useState<{ id: number; text: string } | null>(null);
   const [edit, setEdit] = useState<{ id: number; method: string; url: string; headers: string; body: string } | null>(null);
@@ -2689,7 +2690,8 @@ function TrafficView() {
   // Poll the inspector: only rows that changed since the last poll come back.
   useEffect(() => {
     if (!pid) return;
-    cursor.current = { rev: 0, generation: -1 };
+    // rev 0 returns every row, so a fresh view needs no special generation value.
+    cursor.current = { rev: 0, generation: 0 };
     setRows(new Map());
     setSel(null);
     let stop = false;
@@ -2707,7 +2709,11 @@ function TrafficView() {
             return next;
           });
         }
-      } catch { /* the next tick retries */ }
+      } catch (e) {
+        if (!stop) setPollError(String(e));
+        return;
+      }
+      setPollError(null);
     };
     tick();
     const t = setInterval(tick, 700);
@@ -2780,6 +2786,7 @@ function TrafficView() {
         </div>
       </div>
 
+      {pollError && <div className="card warn-text small">Can't read the inspector: {pollError}</div>}
       {!snap.alive && (
         <div className="card">
           <p className="small" style={{ margin: 0 }}>
