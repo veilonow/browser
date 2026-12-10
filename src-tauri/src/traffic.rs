@@ -126,6 +126,9 @@ pub struct Paused {
     pub rtype: String,
     pub headers: Headers,
     pub post_data: Option<String>,
+    /// Match-and-replace rules already changed these headers; forward must send them.
+    #[serde(default)]
+    rewritten: bool,
 }
 
 #[derive(Clone, Serialize, Deserialize, Default)]
@@ -133,8 +136,18 @@ pub struct InterceptCfg {
     pub on: bool,
     /// Only pause URLs containing this text; empty = every URL.
     pub filter: String,
-    /// CDP resource types to pause, e.g. Document, XHR, Fetch.
+    /// Pause only these CDP resource types; empty = every type (100%).
     pub types: Vec<String>,
+    /// Find/replace applied to every request's headers, whether or not paused.
+    #[serde(default)]
+    pub rules: Vec<ReplaceRule>,
+}
+
+#[derive(Clone, Serialize, Deserialize, Default)]
+pub struct ReplaceRule {
+    pub on: bool,
+    pub find: String,
+    pub replace: String,
 }
 
 #[derive(Default)]
@@ -144,6 +157,8 @@ struct State {
     extra_req: HashMap<String, Headers>,
     extra_resp: HashMap<String, Headers>,
     edited_ids: HashMap<String, bool>,
+    /// Rule-rewritten headers waiting for their Network row to appear.
+    edited_req: HashMap<String, Headers>,
     paused: Vec<Paused>,
     sessions: Vec<String>,
     intercept: InterceptCfg,
@@ -215,10 +230,48 @@ fn header_value<'a>(h: &'a Headers, name: &str) -> Option<&'a str> {
     h.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
 }
 
-/// Fetch.enable patterns for the intercept settings.
-pub fn patterns(cfg: &InterceptCfg) -> Value {
-    let url = if cfg.filter.trim().is_empty() { "*".to_string() } else { format!("*{}*", cfg.filter.trim()) };
-    Value::Array(cfg.types.iter().map(|t| json!({ "urlPattern": url, "resourceType": t, "requestStage": "Request" })).collect())
+/// Enabled rules with a non-empty find text.
+fn active_rules(rules: &[ReplaceRule]) -> impl Iterator<Item = &ReplaceRule> {
+    rules.iter().filter(|r| r.on && !r.find.is_empty())
+}
+
+/// Apply find→replace to every header value; returns the new headers and whether anything changed.
+fn apply_rules(rules: &[ReplaceRule], headers: &Headers) -> (Headers, bool) {
+    let rules: Vec<&ReplaceRule> = active_rules(rules).collect();
+    if rules.is_empty() {
+        return (headers.clone(), false);
+    }
+    let mut out = headers.clone();
+    let mut changed = false;
+    for (_, value) in out.iter_mut() {
+        for r in &rules {
+            if value.contains(&r.find) {
+                *value = value.replace(&r.find, &r.replace);
+                changed = true;
+            }
+        }
+    }
+    (out, changed)
+}
+
+/// Empty type list means pause everything.
+fn type_selected(types: &[String], rtype: &str) -> bool {
+    types.is_empty() || types.iter().any(|t| t == rtype)
+}
+
+fn filter_matches(filter: &str, url: &str) -> bool {
+    let f = filter.trim().to_ascii_lowercase();
+    f.is_empty() || url.to_ascii_lowercase().contains(&f)
+}
+
+fn headers_to_cdp(headers: &Headers) -> Value {
+    Value::Array(headers.iter().map(|(k, v)| json!({ "name": k, "value": v })).collect())
+}
+
+/// Follow-up CDP work a captured event asks for, run outside the state lock.
+enum Act {
+    Attach { sid: String, kind: String, waiting: bool },
+    Continue { session: String, params: Value },
 }
 
 impl Inspector {
@@ -227,19 +280,19 @@ impl Inspector {
     }
 
     /// Apply one CDP event to the captured traffic; returns follow-up work for new sessions.
-    fn on_event(&self, msg: &Value) -> Option<(String, String, bool)> {
-        let method = msg.get("method")?.as_str()?;
-        let p = msg.get("params")?;
+    fn on_event(&self, msg: &Value) -> Vec<Act> {
+        let Some(method) = msg.get("method").and_then(Value::as_str) else { return vec![] };
+        let Some(p) = msg.get("params") else { return vec![] };
         let session = msg.get("sessionId").and_then(Value::as_str).unwrap_or("").to_string();
         let mut st = self.state.lock().unwrap();
         // Request ids carry the renderer's pid, so they are unique across the whole browser.
         let key = |rid: &Value| rid.as_str().unwrap_or_default().to_string();
         match method {
             "Target.attachedToTarget" => {
-                let sid = p["sessionId"].as_str()?.to_string();
+                let Some(sid) = p["sessionId"].as_str().map(str::to_string) else { return vec![] };
                 let kind = p["targetInfo"]["type"].as_str().unwrap_or("").to_string();
                 st.sessions.push(sid.clone());
-                return Some((sid, kind, p["waitingForDebugger"].as_bool().unwrap_or(false)));
+                return vec![Act::Attach { sid, kind, waiting: p["waitingForDebugger"].as_bool().unwrap_or(false) }];
             }
             "Target.detachedFromTarget" => {
                 let sid = p["sessionId"].as_str().unwrap_or_default();
@@ -268,9 +321,13 @@ impl Inspector {
                     // Row made from a paused pop-up request; Network has now caught up with it.
                     e.session = session.clone();
                     e.started_mono = p["timestamp"].as_f64().unwrap_or(0.0);
-                    return None;
+                    return vec![];
                 }
-                let edited = st.edited_ids.remove(&k).unwrap_or(false);
+                let mut edited = st.edited_ids.remove(&k).unwrap_or(false);
+                if let Some(h) = st.edited_req.remove(&k) {
+                    req_headers = h;
+                    edited = true;
+                }
                 st.push(Entry {
                     session: session.clone(),
                     request_id: p["requestId"].as_str().unwrap_or_default().to_string(),
@@ -340,37 +397,68 @@ impl Inspector {
             }
             "Fetch.requestPaused" => {
                 let r = &p["request"];
+                let fetch_id = p["requestId"].as_str().unwrap_or_default().to_string();
                 let net = p["networkId"].as_str().unwrap_or_default().to_string();
+                let rtype = p["resourceType"].as_str().unwrap_or("Other").to_string();
+                let method = r["method"].as_str().unwrap_or("GET").to_string();
+                let url = format!("{}{}", r["url"].as_str().unwrap_or(""), r["urlFragment"].as_str().unwrap_or(""));
+                let post = r["postData"].as_str().map(str::to_string);
+                // Match-and-replace runs on every request, paused or not.
+                let (headers, changed) = apply_rules(&st.intercept.rules, &headers_of(r.get("headers")));
+
                 if !net.is_empty() && !st.by_key.contains_key(&net) {
                     // A new tab's first request can pause before its page session is listening.
                     st.push(Entry {
                         request_id: net.clone(),
-                        method: r["method"].as_str().unwrap_or("GET").to_string(),
-                        url: format!("{}{}", r["url"].as_str().unwrap_or(""), r["urlFragment"].as_str().unwrap_or("")),
-                        rtype: p["resourceType"].as_str().unwrap_or("Other").to_string(),
-                        req_headers: headers_of(r.get("headers")),
-                        post_data: r["postData"].as_str().map(str::to_string),
-                        started: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0),
+                        method: method.clone(),
+                        url: url.clone(),
+                        rtype: rtype.clone(),
+                        req_headers: headers.clone(),
+                        post_data: post.clone(),
+                        edited: changed,
+                        started: now_secs(),
                         ..Default::default()
                     });
+                } else if changed && !net.is_empty() {
+                    match st.entry_mut(&net) {
+                        Some(e) => {
+                            e.edited = true;
+                            e.req_headers = headers.clone();
+                        }
+                        None => {
+                            st.edited_req.insert(net.clone(), headers.clone());
+                        }
+                    }
                 }
-                st.next_id += 1;
-                let id = st.next_id;
-                st.paused.push(Paused {
-                    id,
-                    session,
-                    fetch_id: p["requestId"].as_str().unwrap_or_default().to_string(),
-                    network_id: p["networkId"].as_str().unwrap_or_default().to_string(),
-                    method: r["method"].as_str().unwrap_or("GET").to_string(),
-                    url: format!("{}{}", r["url"].as_str().unwrap_or(""), r["urlFragment"].as_str().unwrap_or("")),
-                    rtype: p["resourceType"].as_str().unwrap_or("Other").to_string(),
-                    headers: headers_of(r.get("headers")),
-                    post_data: r["postData"].as_str().map(str::to_string),
-                });
+
+                let pause = st.intercept.on && type_selected(&st.intercept.types, &rtype) && filter_matches(&st.intercept.filter, &url);
+                if pause {
+                    st.next_id += 1;
+                    let id = st.next_id;
+                    st.paused.push(Paused { id, session, fetch_id, network_id: net, method, url, rtype, headers, post_data: post, rewritten: changed });
+                    return vec![];
+                }
+                // Not held: send it on now, carrying any rule rewrite.
+                let mut params = json!({ "requestId": fetch_id });
+                if changed {
+                    params["headers"] = headers_to_cdp(&headers);
+                }
+                return vec![Act::Continue { session, params }];
             }
             _ => {}
         }
-        None
+        vec![]
+    }
+
+    async fn run_act(self: Arc<Self>, act: Act) {
+        match act {
+            Act::Attach { sid, kind, waiting } => self.setup_session(sid, kind, waiting).await,
+            Act::Continue { session, params } => {
+                if let Ok(cdp) = self.cdp() {
+                    let _ = cdp.call(session_of(&session), "Fetch.continueRequest", params).await;
+                }
+            }
+        }
     }
 
     /// Network on, child frames and workers attached, then resume. Fetch runs browser-wide.
@@ -472,9 +560,12 @@ impl Inspector {
             }
             return Ok(());
         }
-        // On the browser session, so a new tab's or pop-up's first request is caught too.
-        if cfg.on && !cfg.types.is_empty() {
-            self.cdp()?.call(None, "Fetch.enable", json!({ "patterns": patterns(&cfg) })).await?;
+        // Fetch runs on the browser session (so a new tab's first request is caught too) and
+        // on every request: the type/URL filter decides pausing in our handler, and rules apply
+        // whether or not we pause. It stays on while pausing OR while any rule is active.
+        let needed = cfg.on || active_rules(&cfg.rules).next().is_some();
+        if needed {
+            self.cdp()?.call(None, "Fetch.enable", json!({ "patterns": [{ "urlPattern": "*", "requestStage": "Request" }] })).await?;
         } else {
             self.forward_all().await;
             self.cdp()?.call(None, "Fetch.disable", json!({})).await?;
@@ -497,22 +588,25 @@ impl Inspector {
             return Ok(());
         }
         let mut params = json!({ "requestId": p.fetch_id });
-        if let Some(e) = edit {
-            let changed = e.method != p.method || e.url != p.url || e.headers != p.headers || e.post_data != p.post_data;
-            if changed {
-                params["method"] = json!(e.method);
-                params["url"] = json!(e.url);
-                params["headers"] = Value::Array(e.headers.iter().map(|(k, v)| json!({ "name": k, "value": v })).collect());
-                if let Some(body) = &e.post_data {
-                    use base64::Engine;
-                    params["postData"] = json!(base64::engine::general_purpose::STANDARD.encode(body));
-                }
+        // A manual edit wins; otherwise still resend the rule-rewritten headers so they take effect.
+        let send = edit
+            .map(|e| (e.method, e.url, e.headers, e.post_data, true))
+            .or_else(|| p.rewritten.then(|| (p.method.clone(), p.url.clone(), p.headers.clone(), p.post_data.clone(), false)));
+        if let Some((method, url, headers, post, mark)) = send {
+            params["method"] = json!(method);
+            params["url"] = json!(url);
+            params["headers"] = headers_to_cdp(&headers);
+            if let Some(body) = &post {
+                use base64::Engine;
+                params["postData"] = json!(base64::engine::general_purpose::STANDARD.encode(body));
+            }
+            if mark {
                 let mut st = self.state.lock().unwrap();
                 let key = p.network_id.clone();
                 match st.entry_mut(&key) {
                     Some(en) => {
                         en.edited = true;
-                        (en.method, en.url, en.req_headers, en.post_data) = (e.method, e.url, e.headers, e.post_data);
+                        (en.method, en.url, en.req_headers, en.post_data) = (method, url, headers, post);
                     }
                     None => {
                         st.edited_ids.insert(key, true);
@@ -563,6 +657,20 @@ impl Inspector {
             state: Mutex::new(State::default()),
             alive: AtomicBool::new(true),
         })
+    }
+
+    /// Rewrite request headers in place by the active rules; true if anything changed. Phone side.
+    pub fn apply_request_rules(&self, headers: &mut Headers) -> bool {
+        let st = self.state.lock().unwrap();
+        let (new, changed) = apply_rules(&st.intercept.rules, headers);
+        if changed {
+            *headers = new;
+        }
+        changed
+    }
+
+    pub fn note_rule_edit(&self, id: u64) {
+        self.with_entry(id, |e| e.edited = true);
     }
 
     pub fn record_request(&self, method: &str, url: &str, rtype: &str, headers: Headers, post: Option<String>) -> u64 {
@@ -654,6 +762,7 @@ impl Inspector {
             rtype,
             headers: headers.clone(),
             post_data: post.clone(),
+            rewritten: false,
         });
         let (tx, rx) = oneshot::channel();
         m.waiters.lock().unwrap().insert(pid, tx);
@@ -694,7 +803,7 @@ pub async fn attach(profile_id: &str, ws_url: &str) -> Result<Arc<Inspector>> {
     let insp = Arc::new(Inspector {
         cdp: Some(Cdp { out: tx, next: AtomicU64::new(1), waiting: Mutex::new(HashMap::new()) }),
         mitm: None,
-        state: Mutex::new(State { intercept: InterceptCfg { types: vec!["Document".into(), "XHR".into(), "Fetch".into()], ..Default::default() }, ..Default::default() }),
+        state: Mutex::new(State { intercept: InterceptCfg::default(), ..Default::default() }),
         alive: AtomicBool::new(true),
     });
     tokio::spawn(async move {
@@ -713,9 +822,11 @@ pub async fn attach(profile_id: &str, ws_url: &str) -> Result<Arc<Inspector>> {
                 if let Some(c) = &reader.cdp {
                     c.resolve(&v);
                 }
-            } else if let Some((sid, kind, waiting)) = reader.on_event(&v) {
-                let i = reader.clone();
-                tokio::spawn(async move { i.setup_session(sid, kind, waiting).await });
+            } else {
+                for act in reader.on_event(&v) {
+                    let i = reader.clone();
+                    tokio::spawn(async move { i.run_act(act).await });
+                }
             }
         }
         reader.alive.store(false, Ordering::Relaxed);
@@ -892,12 +1003,67 @@ mod tests {
     }
 
     #[test]
-    fn intercept_patterns_cover_each_chosen_type_with_the_url_filter() {
-        let p = patterns(&InterceptCfg { on: true, filter: " api/login ".into(), types: vec!["XHR".into(), "Fetch".into()] });
-        assert_eq!(p, json!([
-            { "urlPattern": "*api/login*", "resourceType": "XHR", "requestStage": "Request" },
-            { "urlPattern": "*api/login*", "resourceType": "Fetch", "requestStage": "Request" },
-        ]));
+    fn empty_type_list_pauses_every_type_and_a_list_narrows_it() {
+        assert!(type_selected(&[], "Image"), "no types chosen means 100%");
+        assert!(type_selected(&["XHR".into()], "XHR"));
+        assert!(!type_selected(&["XHR".into()], "Image"));
+        assert!(filter_matches("", "https://a.test/x"));
+        assert!(filter_matches(" API/Login ", "https://a.test/api/login?x=1"));
+        assert!(!filter_matches("checkout", "https://a.test/api/login"));
+    }
+
+    #[test]
+    fn replace_rules_rewrite_header_values_and_report_change() {
+        let rules = vec![
+            ReplaceRule { on: true, find: "TOKEN_HERE".into(), replace: "secret-123".into() },
+            ReplaceRule { on: true, find: "gzip, deflate, br".into(), replace: "identity".into() },
+            ReplaceRule { on: false, find: "Mozilla".into(), replace: "nope".into() },
+        ];
+        let headers = vec![
+            ("Authorization".to_string(), "Bearer TOKEN_HERE".to_string()),
+            ("Accept-Encoding".to_string(), "gzip, deflate, br".to_string()),
+            ("User-Agent".to_string(), "Mozilla/5.0".to_string()),
+        ];
+        let (out, changed) = apply_rules(&rules, &headers);
+        assert!(changed);
+        assert_eq!(out[0].1, "Bearer secret-123");
+        assert_eq!(out[1].1, "identity");
+        assert_eq!(out[2].1, "Mozilla/5.0", "disabled rule leaves the value alone");
+        let (_, changed2) = apply_rules(&rules, &vec![("X".to_string(), "nothing to match".to_string())]);
+        assert!(!changed2);
+    }
+
+    #[test]
+    fn paused_request_carries_rule_rewrites_and_a_narrowed_type_skips_others() {
+        let i = insp();
+        {
+            let mut st = i.state.lock().unwrap();
+            st.intercept = InterceptCfg {
+                on: true,
+                filter: String::new(),
+                types: vec!["Document".into()],
+                rules: vec![ReplaceRule { on: true, find: "PLACEHOLDER".into(), replace: "real".into() }],
+            };
+        }
+        // A Document request matches the type filter: it pauses, with the rule already applied.
+        let acts = i.on_event(&json!({ "method": "Fetch.requestPaused", "params": {
+            "requestId": "fetch-1", "networkId": "N1", "resourceType": "Document",
+            "request": { "method": "GET", "url": "https://a.test/", "headers": { "X-Auth": "PLACEHOLDER" } } } }));
+        assert!(acts.is_empty(), "a paused request waits, it is not auto-continued");
+        let paused = i.paused_list();
+        assert_eq!(paused.len(), 1);
+        assert_eq!(paused[0].headers, vec![("X-Auth".to_string(), "real".to_string())]);
+        assert!(paused[0].rewritten);
+
+        // An Image request does not match the type filter: it is sent on, carrying the rewrite.
+        let acts = i.on_event(&json!({ "method": "Fetch.requestPaused", "params": {
+            "requestId": "fetch-2", "networkId": "N2", "resourceType": "Image",
+            "request": { "method": "GET", "url": "https://a.test/p.gif", "headers": { "X-Auth": "PLACEHOLDER" } } } }));
+        assert_eq!(i.paused_list().len(), 1, "the image was not held");
+        match acts.as_slice() {
+            [Act::Continue { params, .. }] => assert_eq!(params["headers"], json!([{ "name": "X-Auth", "value": "real" }])),
+            _ => panic!("expected one continue action carrying the rewrite"),
+        }
     }
 
     #[test]
@@ -960,7 +1126,7 @@ mod live {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
         let insp = attach("live", &ws.expect("DevToolsActivePort")).await.unwrap();
-        insp.set_intercept(InterceptCfg { on: true, filter: "original".into(), types: vec!["Document".into()] }).await.unwrap();
+        insp.set_intercept(InterceptCfg { on: true, filter: "original".into(), types: vec!["Document".into()], rules: vec![] }).await.unwrap();
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         // As a user would: type the address into a tab that is already open.
         insp.cdp().unwrap().call(None, "Target.createTarget", json!({ "url": "about:blank" })).await.unwrap();

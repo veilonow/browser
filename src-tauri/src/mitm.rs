@@ -417,7 +417,12 @@ impl Mitm {
         let mut post = (!body.is_empty()).then(|| String::from_utf8_lossy(&body).to_string());
         let mut body = body;
 
+        // Match-and-replace on every request's headers, the same rules the browser side uses.
+        let rewritten = insp.apply_request_rules(&mut headers);
         let id = insp.record_request(&method, &url, if upgrade.is_some() { "WebSocket" } else { "App" }, headers.clone(), post.clone());
+        if rewritten {
+            insp.note_rule_edit(id);
+        }
         if let Some(rx) = insp.pause_if_wanted(id, &method, &url, &headers, &post) {
             match rx.await {
                 Ok(Decision::Forward(Some(e))) => {
@@ -765,7 +770,7 @@ mod tests {
         assert_eq!(insp.body(row.id).await.unwrap(), (r#"{"got":"GET /hello?x=1 x-veilo=-"}"#.to_string(), false));
 
         // Intercept: the request waits, then goes out with the edits.
-        insp.set_intercept(InterceptCfg { on: true, filter: "checkout".into(), types: vec![] }).await.unwrap();
+        insp.set_intercept(InterceptCfg { on: true, filter: "checkout".into(), types: vec![], rules: vec![] }).await.unwrap();
         let pending = tokio::spawn({ let app = app.clone(); async move { app.post("https://origin.test/checkout").body("a=1").send().await.unwrap().text().await.unwrap() } });
         let p = wait_for(|| insp.paused_list().first().cloned()).await;
         assert_eq!((p.method.as_str(), p.url.as_str(), p.post_data.as_deref()), ("POST", "https://origin.test/checkout", Some("a=1")));
@@ -774,7 +779,7 @@ mod tests {
         headers.push(("x-veilo".into(), "edited".into()));
         insp.forward(p.id, Some(crate::traffic::Edit { method: "PUT".into(), url: "https://origin.test/checkout?step=2".into(), headers, post_data: Some("a=2".into()) })).await.unwrap();
         assert_eq!(pending.await.unwrap(), r#"{"got":"PUT /checkout?step=2 x-veilo=edited"}"#);
-        insp.set_intercept(InterceptCfg { on: false, filter: String::new(), types: vec![] }).await.unwrap();
+        insp.set_intercept(InterceptCfg { on: false, filter: String::new(), types: vec![], rules: vec![] }).await.unwrap();
 
         // An app that pins its own certificate refuses ours once, then is passed through untouched.
         let pinned = reqwest::Client::builder()

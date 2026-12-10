@@ -2661,7 +2661,8 @@ type TrafficEntry = TrafficRow & {
   status_text: string; protocol: string; remote_ip: string; req_headers: Header[]; post_data: string | null; resp_headers: Header[];
 };
 type PausedReq = { id: number; method: string; url: string; rtype: string; headers: Header[]; post_data: string | null };
-type InterceptCfg = { on: boolean; filter: string; types: string[] };
+type ReplaceRule = { on: boolean; find: string; replace: string };
+type InterceptCfg = { on: boolean; filter: string; types: string[]; rules: ReplaceRule[] };
 type TrafficSnap = { alive: boolean; rows: TrafficRow[]; rev: number; generation: number; reset: boolean; paused: PausedReq[]; intercept?: InterceptCfg };
 
 const INTERCEPT_TYPES = ["Document", "XHR", "Fetch", "Script", "Stylesheet", "Image", "Font", "Media", "Other"];
@@ -2674,7 +2675,7 @@ function TrafficView() {
   const [snap, setSnap] = useState<{ alive: boolean; paused: PausedReq[] }>({ alive: false, paused: [] });
   const [rows, setRows] = useState<Map<number, TrafficRow>>(new Map());
   const cursor = useRef({ rev: 0, generation: 0 });
-  const [cfg, setCfg] = useState<InterceptCfg>({ on: false, filter: "", types: ["Document", "XHR", "Fetch"] });
+  const [cfg, setCfg] = useState<InterceptCfg>({ on: false, filter: "", types: [], rules: [] });
   const [search, setSearch] = useState("");
   const [busy, setBusy] = useState(false);
   const [pollError, setPollError] = useState<string | null>(null);
@@ -2745,7 +2746,7 @@ function TrafficView() {
     } else {
       await invoke("traffic_open", { profileId: pid });
     }
-    if (cfg.on) await invoke("traffic_set_intercept", { profileId: pid, cfg });
+    if (cfg.on || cfg.rules.some((r) => r.on && r.find)) await invoke("traffic_set_intercept", { profileId: pid, cfg });
   }, phoneId
     ? "Inspecting the phone. Close and reopen the apps you want to see, so they pick up the new certificate."
     : "Inspector attached. Browse in the profile's window and requests appear here.");
@@ -2834,12 +2835,45 @@ function TrafficView() {
           <input className="traffic-filter" placeholder="Only pause URLs containing…" value={cfg.filter}
             onChange={(e) => setCfg({ ...cfg, filter: e.target.value })}
             onBlur={() => applyIntercept(cfg)} onKeyDown={(e) => { if (e.key === "Enter") applyIntercept(cfg); }} />
-          {!phoneId && <div className="traffic-types">
-            {INTERCEPT_TYPES.map((t) => (
-              <button key={t} className={`chip ${cfg.types.includes(t) ? "on" : ""}`}
-                onClick={() => applyIntercept({ ...cfg, types: cfg.types.includes(t) ? cfg.types.filter((x) => x !== t) : [...cfg.types, t] })}>{t}</button>
-            ))}
-          </div>}
+          {!phoneId && (
+            <div className="traffic-types" title="Leave all off to pause every request">
+              <span className="traffic-types-label">{cfg.types.length ? "Only:" : "All types"}</span>
+              {INTERCEPT_TYPES.map((t) => (
+                <button key={t} className={`chip ${cfg.types.includes(t) ? "on" : ""}`}
+                  onClick={() => applyIntercept({ ...cfg, types: cfg.types.includes(t) ? cfg.types.filter((x) => x !== t) : [...cfg.types, t] })}>{t}</button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {snap.alive && (
+        <div className="card traffic-rules">
+          <div className="traffic-rules-head">
+            <b>Match &amp; replace in request headers</b>
+            <button className="btn-ghost btn-sm" onClick={() => applyIntercept({ ...cfg, rules: [...cfg.rules, { on: true, find: "", replace: "" }] })} disabled={busy}>Add rule</button>
+          </div>
+          <p className="muted small" style={{ margin: "0 0 8px" }}>
+            Every request's headers are searched for the exact text on the left and it's swapped for the text on the right — on all requests, whether or not you're pausing. Add as many as you need.
+          </p>
+          {cfg.rules.map((r, i) => {
+            const setRule = (patch: Partial<ReplaceRule>, apply: boolean) => {
+              const rules = cfg.rules.map((x, j) => (j === i ? { ...x, ...patch } : x));
+              apply ? applyIntercept({ ...cfg, rules }) : setCfg({ ...cfg, rules });
+            };
+            return (
+              <div className={`traffic-rule ${r.on ? "" : "off"}`} key={i}>
+                <input type="checkbox" checked={r.on} title="Turn this rule on or off" onChange={(e) => setRule({ on: e.target.checked }, true)} />
+                <input className="mono" placeholder="Find this exact text" value={r.find}
+                  onChange={(e) => setRule({ find: e.target.value }, false)} onBlur={() => applyIntercept(cfg)} />
+                <span className="traffic-rule-arrow">→</span>
+                <input className="mono" placeholder="Replace with (blank = delete it)" value={r.replace}
+                  onChange={(e) => setRule({ replace: e.target.value }, false)} onBlur={() => applyIntercept(cfg)} />
+                <button className="traffic-rule-del" title="Remove this rule" onClick={() => applyIntercept({ ...cfg, rules: cfg.rules.filter((_, j) => j !== i) })}>✕</button>
+              </div>
+            );
+          })}
+          {cfg.rules.length === 0 && <p className="muted small" style={{ margin: 0 }}>No rules yet. Click <b>Add rule</b> to rewrite a token, header value, or Accept-Encoding, for example.</p>}
         </div>
       )}
 
