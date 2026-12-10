@@ -3679,6 +3679,9 @@ function FingerprintsView() {
     } catch (e) { toast.err(String(e)); }
   };
 
+  const [shopOv, setShopOv] = useState<Overview | null>(null);
+  const openShop = () => invoke<Overview>("account_overview").then(setShopOv).catch((e) => toast.err(String(e)));
+
   const getPremium = async () => {
     try {
       const r = await invoke<{ added: number; owned: number; available: number; shop_url: string }>("account_premium_fingerprints");
@@ -3686,9 +3689,9 @@ function FingerprintsView() {
       if (r.owned === 0) {
         if ((await confirmModal({
           title: "No premium fingerprints yet",
-          message: `There are ${r.available} premium devices in the Veilo shop, paid from your wallet.`,
-          buttons: [{ label: "Later", value: false }, { label: "Open the shop", value: true, primary: true }],
-        })) === true) openUrl(r.shop_url).catch(() => {});
+          message: `There are ${r.available} premium devices to buy, paid from your wallet.`,
+          buttons: [{ label: "Later", value: false }, { label: "Buy premium", value: true, primary: true }],
+        })) === true) openShop();
         return;
       }
       toast.ok(r.added ? `Added ${r.added} premium fingerprint${r.added === 1 ? "" : "s"}` : `All ${r.owned} premium fingerprints are here`);
@@ -3715,7 +3718,7 @@ function FingerprintsView() {
             <Icon.Folder /> Library folder
           </button>
           <button className="btn-ghost" onClick={importJsonFile}><Icon.Folder /> Import from file</button>
-          <button className="btn-ghost" onClick={() => openUrl("https://veilonow.io/fingerprints.php").catch(() => {})}>Shop premium</button>
+          <button className="btn-ghost" onClick={openShop}>Buy premium</button>
           <button className="btn-primary" onClick={getPremium}>Get my premium fingerprints</button>
         </div>
       </div>
@@ -3728,6 +3731,9 @@ function FingerprintsView() {
         <div className="empty">Library is empty — click "Import from file" or "Paste JSON".</div>
       ) : (
         <LibraryGroups items={items} onUse={use} onRemove={remove} />
+      )}
+      {shopOv && (
+        <PremiumShop overview={shopOv} onClose={() => setShopOv(null)} onBought={reload} />
       )}
       {importerOpen && (
         <FingerprintImporter onClose={() => { setImporterOpen(false); reload(); }} />
@@ -4068,16 +4074,51 @@ function AccountGate({ children }: { children: ReactNode }) {
   );
 }
 
-/** Settings card: who is signed in, the plan, and refresh / sign out. */
+type Overview = {
+  browser: { email: string; active: boolean; plan: string; profiles: number; devices: number; devices_used: number; until: number };
+  wallet_cents: number;
+  proxy: null | { error?: string; used_bytes?: number; total_bytes?: number; expiry_ms?: number; active?: boolean; trial?: boolean };
+  premium: { owned: number; catalog: PremiumItem[] };
+  urls: { topup: string; proxies: string; browser: string; account: string };
+};
+type PremiumItem = { code: string; name: string; category: string; browser: string; gpu: string; price_cents: number; owned: boolean };
+
+const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+const gb = (b: number) => `${(b / 1e9).toFixed(b >= 1e10 ? 1 : 2)} GB`;
+const daysLeft = (secs: number) => { const d = Math.max(1, Math.ceil(secs / 86400)); return `${d} day${d === 1 ? "" : "s"} left`; };
+const day = (secs: number) => new Date(secs * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/** Fill bar with "used" and "left" captions; `share` is 0..1 of the allowance used. */
+function UsageBar({ share, left, right, warn }: { share: number; left: string; right: string; warn?: boolean }) {
+  return (
+    <div className="usage">
+      <div className="usage-track"><i className={warn ? "warn" : ""} style={{ width: `${Math.min(100, Math.max(0, share * 100))}%` }} /></div>
+      <div className="usage-caps"><span>{left}</span><span>{right}</span></div>
+    </div>
+  );
+}
+
+/** Settings card: browser plan, wallet, proxy data and premium fingerprints of the signed-in account. */
 function AccountCard() {
   const [st, setSt] = useState<AccountStatus | null>(null);
+  const [ov, setOv] = useState<Overview | null>(null);
+  const [ovErr, setOvErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { invoke<AccountStatus>("account_status").then(setSt).catch(() => {}); }, []);
+  const [shop, setShop] = useState(false);
+  const [profiles, setProfiles] = useState<number | null>(null);
+  useEffect(() => { invoke<ProfileMeta[]>("profile_list").then((l) => setProfiles(l.length)).catch(() => {}); }, []);
+  const loadOverview = () =>
+    invoke<Overview>("account_overview").then((o) => { setOv(o); setOvErr(null); }).catch((e) => setOvErr(String(e)));
+  useEffect(() => {
+    invoke<AccountStatus>("account_status").then((s) => { setSt(s); if (s.signed_in) loadOverview(); }).catch(() => {});
+  }, []);
   const run = async (cmd: string) => {
     setBusy(true);
     try {
-      setSt(await invoke<AccountStatus>(cmd));
-      toast.ok(cmd === "account_logout" ? "Signed out" : "Subscription refreshed");
+      const s = await invoke<AccountStatus>(cmd);
+      setSt(s);
+      if (cmd === "account_logout") { setOv(null); toast.ok("Signed out"); }
+      else { await loadOverview(); toast.ok("Account refreshed"); }
     } catch (e) {
       toast.err(String(e));
     } finally {
@@ -4085,18 +4126,155 @@ function AccountCard() {
     }
   };
   if (!st) return null;
+  const b = ov?.browser;
+  const now = Date.now() / 1000;
+  const p = ov?.proxy;
   return (
-    <div className="card" style={{ marginBottom: 14 }}>
-      <h3>Veilo account</h3>
-      <p className="small">
-        <b>{st.email ?? "—"}</b>
-        {st.plan && <> · {st.plan} plan · up to {st.profiles} profiles</>}
-        {st.until > 0 && <> · until {new Date(st.until * 1000).toLocaleDateString()}</>}
-      </p>
-      <div className="account-row">
-        <button className="btn-ghost btn-sm" onClick={() => openUrl(st.buy_url).catch(() => {})}>Renew or upgrade</button>
+    <div className="card acct" style={{ marginBottom: 14 }}>
+      <div className="acct-head">
+        <h3>Veilo account</h3>
+        <span className="muted small">{st.email ?? "—"}</span>
+      </div>
+      {ovErr && <p className="small muted">Could not load your account details: {ovErr}</p>}
+
+      <div className="acct-grid">
+        <div className="acct-box">
+          <div className="acct-label">Veilo Browser</div>
+          {b ? (
+            <>
+              <div className="acct-big">{b.plan || "No plan"} {b.active ? <span className="pill-ok">Active</span> : <span className="pill-off">Ended</span>}</div>
+              {profiles !== null && (
+                <UsageBar share={profiles / Math.max(1, b.profiles)} warn={profiles >= b.profiles}
+                  left={`${profiles} of ${b.profiles} profiles used`} right={`${Math.max(0, b.profiles - profiles)} free`} />
+              )}
+              <div className="small muted">
+                {b.until > 0 && (b.active ? `${daysLeft(b.until - now)} · until ${day(b.until)}` : `Ended ${day(b.until)}`)}
+                {` · ${b.devices_used}/${b.devices} computers`}
+              </div>
+              <button className="btn-ghost btn-sm" onClick={() => openUrl(ov!.urls.browser).catch(() => {})}>Renew or upgrade</button>
+            </>
+          ) : (
+            <div className="small">{st.plan ? `${st.plan} plan · up to ${st.profiles} profiles` : "—"}{st.until > 0 ? ` · until ${day(st.until)}` : ""}</div>
+          )}
+        </div>
+
+        <div className="acct-box">
+          <div className="acct-label">Veilo Proxies data</div>
+          {!ov ? <div className="small muted">…</div> : !p ? (
+            <>
+              <div className="acct-big">No proxy plan</div>
+              <div className="small muted">Proxies give each profile its own IP and location.</div>
+              <button className="btn-ghost btn-sm" onClick={() => openUrl(ov.urls.proxies).catch(() => {})}>See proxy plans</button>
+            </>
+          ) : p.error ? <div className="small muted">{p.error}</div> : (
+            <>
+              <div className="acct-big">
+                {p.total_bytes ? `${gb(Math.max(0, p.total_bytes - (p.used_bytes ?? 0)))} left` : "Unlimited"}{" "}
+                {p.active ? <span className="pill-ok">Active</span> : <span className="pill-off">Stopped</span>}
+              </div>
+              {p.total_bytes ? (
+                <UsageBar
+                  share={(p.used_bytes ?? 0) / p.total_bytes}
+                  warn={(p.used_bytes ?? 0) / p.total_bytes > 0.9}
+                  left={`${gb(p.used_bytes ?? 0)} used`}
+                  right={`of ${gb(p.total_bytes)}`}
+                />
+              ) : <div className="small muted">{gb(p.used_bytes ?? 0)} used</div>}
+              <div className="small muted">{p.expiry_ms ? `Valid until ${day(p.expiry_ms / 1000)}` : "Never expires"}{p.trial ? " · free trial" : ""}</div>
+              <button className="btn-ghost btn-sm" onClick={() => openUrl(ov.urls.proxies).catch(() => {})}>Add data</button>
+            </>
+          )}
+        </div>
+
+        <div className="acct-box">
+          <div className="acct-label">Wallet</div>
+          <div className="acct-big">{ov ? usd(ov.wallet_cents) : "…"}</div>
+          <div className="small muted">Spend it on premium fingerprints here, or on browser plans, proxy data and bundles on veilonow.io.</div>
+          <button className="btn-ghost btn-sm" onClick={() => ov && openUrl(ov.urls.topup).catch(() => {})}>Top up</button>
+        </div>
+
+        <div className="acct-box">
+          <div className="acct-label">Premium fingerprints</div>
+          <div className="acct-big">{ov ? `${ov.premium.owned} owned` : "…"}</div>
+          <div className="small muted">
+            {ov ? `${ov.premium.catalog.filter((c) => !c.owned).length} more real devices to buy` : ""}
+            {ov && ov.premium.catalog.length ? `, ${usd(Math.min(...ov.premium.catalog.map((c) => c.price_cents)))} each from your wallet.` : "."}
+          </div>
+          <button className="btn-primary btn-sm" disabled={!ov} onClick={() => setShop(true)}>Buy with wallet</button>
+        </div>
+      </div>
+
+      <div className="account-row" style={{ justifyContent: "flex-end" }}>
+        <button className="btn-ghost btn-sm" onClick={() => openUrl(ov?.urls.account ?? "https://veilonow.io/account.php").catch(() => {})}>My account on veilonow.io</button>
         <button className="btn-ghost btn-sm" disabled={busy} onClick={() => run("account_refresh")}>Refresh</button>
         <button className="btn-ghost btn-sm" disabled={busy} onClick={() => run("account_logout")}>Sign out</button>
+      </div>
+      {shop && ov && <PremiumShop overview={ov} onClose={() => setShop(false)} onBought={loadOverview} />}
+    </div>
+  );
+}
+
+/** Pick premium fingerprints and pay from the wallet; bought ones land in the library at once. */
+function PremiumShop({ overview, onClose, onBought }: { overview: Overview; onClose: () => void; onBought: () => void }) {
+  const [pick, setPick] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const items = overview.premium.catalog;
+  const cats = Array.from(new Set(items.map((i) => i.category)));
+  const total = items.filter((i) => pick.has(i.code)).reduce((s, i) => s + i.price_cents, 0);
+  const short = total > overview.wallet_cents;
+  const toggle = (code: string) => setPick((cur) => { const n = new Set(cur); n.has(code) ? n.delete(code) : n.add(code); return n; });
+  const buy = async () => {
+    setBusy(true);
+    try {
+      const r = await invoke<{ bought: number; charged_cents: number; wallet_cents: number; added: number }>("account_buy_premium", { codes: Array.from(pick) });
+      toast.ok(`Bought ${r.bought} premium fingerprint${r.bought === 1 ? "" : "s"} for ${usd(r.charged_cents)}. They are in your Fingerprint library.`);
+      onBought();
+      onClose();
+    } catch (e) {
+      toast.err(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="dialog-bg" onClick={onClose}>
+      <div className="dialog dialog-wide" onClick={(e) => e.stopPropagation()}>
+        <header className="dialog-head">
+          <h2><ShardMini /> Premium fingerprints</h2>
+          <button className="icon-btn" onClick={onClose}>✕</button>
+        </header>
+        <div className="dialog-body">
+          <p className="small muted" style={{ margin: 0 }}>
+            Each one copies a real computer: its graphics card, CPU, memory and Windows version. Yours to keep, on every computer you sign in to.
+            Wallet balance: <b>{usd(overview.wallet_cents)}</b>.
+          </p>
+          {cats.map((c) => (
+            <div key={c}>
+              <span className="lbl">{c}</span>
+              <div className="prem-grid">
+                {items.filter((i) => i.category === c).map((i) => (
+                  <div key={i.code} role="checkbox" aria-checked={i.owned || pick.has(i.code)} tabIndex={i.owned ? -1 : 0}
+                    className={`prem-item ${i.owned ? "owned" : ""} ${pick.has(i.code) ? "on" : ""}`}
+                    onClick={() => !i.owned && toggle(i.code)}
+                    onKeyDown={(e) => { if (!i.owned && (e.key === " " || e.key === "Enter")) { e.preventDefault(); toggle(i.code); } }}>
+                    <input type="checkbox" tabIndex={-1} readOnly disabled={i.owned} checked={i.owned || pick.has(i.code)} />
+                    <span className="prem-name">{i.name}</span>
+                    <span className="prem-meta">{i.gpu} · {i.browser}</span>
+                    <span className="prem-price">{i.owned ? "Owned" : usd(i.price_cents)}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+        <footer className="dialog-foot">
+          {short && <span className="small" style={{ marginRight: "auto", color: "var(--warn)" }}>Your wallet is {usd(total - overview.wallet_cents)} short.</span>}
+          {short
+            ? <button className="btn-primary btn-sm" onClick={() => openUrl(overview.urls.topup).catch(() => {})}>Top up wallet</button>
+            : <button className="btn-primary btn-sm" disabled={busy || pick.size === 0} onClick={buy}>
+                {busy ? "Buying…" : pick.size ? `Buy ${pick.size} for ${usd(total)}` : "Pick fingerprints"}
+              </button>}
+        </footer>
       </div>
     </div>
   );
@@ -4373,6 +4551,7 @@ function SettingsView() {
       <Topbar crumbs={["System", "Settings"]} search="" onSearch={() => {}} />
       <div className="page-title"><h1>Settings</h1></div>
 
+      <AccountCard />
 
       <div className="card" style={{ marginBottom: 14 }}>
         <h3>Proxy geo checker</h3>
@@ -4387,7 +4566,6 @@ function SettingsView() {
         </label>
       </div>
 
-      <AccountCard />
 
       <div className="card" style={{ marginBottom: 14 }}>
         <h3>Automation API</h3>

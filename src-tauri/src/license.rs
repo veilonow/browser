@@ -327,6 +327,54 @@ pub async fn sync_premium() -> Result<PremiumSync> {
     })
 }
 
+/// POSTs a signed-in action and returns its JSON, turning the shop's `error` into an Err.
+async fn authed(action: &str, body: serde_json::Value) -> Result<serde_json::Value> {
+    let token = load().token.context("Sign in first")?;
+    let mut body = body;
+    body["token"] = serde_json::Value::String(token.clone());
+    let v: serde_json::Value = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .build()?
+        .post(format!("{}?action={action}", api_base()))
+        .bearer_auth(&token)
+        .json(&body)
+        .send()
+        .await
+        .context("Could not reach veilonow.io")?
+        .json()
+        .await
+        .context("Unexpected reply from veilonow.io")?;
+    if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
+        bail!(e.to_string());
+    }
+    Ok(v)
+}
+
+/// Browser plan, wallet, proxy data and the premium catalog, as the shop sends them.
+pub async fn overview() -> Result<serde_json::Value> {
+    authed("overview", serde_json::json!({})).await
+}
+
+#[derive(Debug, Serialize)]
+pub struct PremiumPurchase {
+    pub bought: usize,
+    pub charged_cents: i64,
+    pub wallet_cents: i64,
+    pub added: usize,
+}
+
+/// Buys premium fingerprints from the wallet, then downloads them into the library.
+pub async fn buy_premium(codes: Vec<String>) -> Result<PremiumPurchase> {
+    let v = authed("buy_fingerprints", serde_json::json!({ "codes": codes })).await?;
+    let sync = sync_premium().await?;
+    Ok(PremiumPurchase {
+        bought: v["bought"].as_array().map_or(0, |a| a.len()),
+        charged_cents: v["charged_cents"].as_i64().unwrap_or(0),
+        wallet_cents: v["wallet_cents"].as_i64().unwrap_or(sync.wallet_cents),
+        added: sync.added,
+    })
+}
+
 pub async fn logout() -> Result<AccountStatus> {
     let mut f = load();
     if let Some(token) = f.token.take() {

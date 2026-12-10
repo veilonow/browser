@@ -968,6 +968,16 @@ async fn account_premium_fingerprints() -> Result<license::PremiumSync, String> 
 }
 
 #[tauri::command]
+async fn account_overview() -> Result<serde_json::Value, String> {
+    license::overview().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+async fn account_buy_premium(codes: Vec<String>) -> Result<license::PremiumPurchase, String> {
+    license::buy_premium(codes).await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 async fn account_logout() -> Result<license::AccountStatus, String> {
     license::logout().await.map_err(|e| format!("{e:#}"))
 }
@@ -1060,6 +1070,8 @@ pub fn run() {
             account_logout,
             account_veilo_proxies,
             account_premium_fingerprints,
+            account_overview,
+            account_buy_premium,
         ])
         .setup(|app| {
             let _ = APP_HANDLE.set(app.handle().clone());
