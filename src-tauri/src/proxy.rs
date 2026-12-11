@@ -141,12 +141,16 @@ fn vless_user(link: &str) -> Option<String> {
 pub fn sync_veilo(links: &[VeiloLink]) -> Result<(usize, usize)> {
     let mut s = load()?;
     let (mut added, mut updated) = (0, 0);
+    let mut seen = std::collections::HashSet::new();
     for l in links {
         let Some(mut e) = vless_entry(&l.link) else { continue };
         e.name = format!("Veilo · {}", l.name);
         e.country = l.country.clone();
         e.notes = VEILO_NOTE.into();
         let user = vless_user(&e.link);
+        if let Some(u) = &user {
+            seen.insert(u.clone());
+        }
         if let Some(slot) = s.proxies.iter_mut().find(|p| {
             p.kind == ProxyKind::Vless && p.notes == VEILO_NOTE && vless_user(&p.link) == user
         }) {
@@ -160,6 +164,15 @@ pub fn sync_veilo(links: &[VeiloLink]) -> Result<(usize, usize)> {
             s.proxies.push(e);
             added += 1;
         }
+    }
+    // Drop Veilo locations the account no longer offers (blocked or removed) so they
+    // leave the app; skip on an empty list so a blip can't wipe every location.
+    if !links.is_empty() {
+        s.proxies.retain(|p| {
+            p.kind != ProxyKind::Vless
+                || p.notes != VEILO_NOTE
+                || vless_user(&p.link).map_or(false, |u| seen.contains(&u))
+        });
     }
     save(&s)?;
     Ok((added, updated))
@@ -991,5 +1004,42 @@ mod tests {
         assert_eq!(after.iter().map(|p| p.id.clone()).collect::<Vec<_>>(), first.iter().map(|p| p.id.clone()).collect::<Vec<_>>());
         assert_eq!((after[1].name.as_str(), after[1].country.as_str()), ("Veilo · USA", "US"));
         assert!(after.iter().all(|p| p.link.contains("pbk=k2")));
+    }
+
+    #[test]
+    fn veilo_sync_prunes_routes_the_account_dropped() {
+        let _g = crate::store::tests::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("veilo-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::env::set_var("VEILO_QA_CONFIG_ROOT", &root);
+
+        let de = VeiloLink { name: "Germany".into(), country: "DE".into(), link:
+            "vless://id-de@vpn.veilonow.io:443?type=tcp&security=reality&pbk=k&sni=a.com#x".into() };
+        let us = VeiloLink { name: "USA".into(), country: "US".into(), link:
+            "vless://id-us@vpn.veilonow.io:443?type=tcp&security=reality&pbk=k&sni=a.com#x".into() };
+        assert_eq!(sync_veilo(&[de, us.clone()]).unwrap(), (2, 0));
+
+        // An external proxy the customer added themselves must survive a sync.
+        let mut s = load().unwrap();
+        s.proxies.push(ProxyEntry {
+            id: "ext1".into(), name: "My SOCKS".into(), kind: ProxyKind::Socks5,
+            host: "1.2.3.4".into(), port: 1080, username: String::new(), password: String::new(),
+            country: "US".into(), notes: String::new(), link: String::new(),
+        });
+        save(&s).unwrap();
+
+        // Account now offers only USA: Germany is pruned, the external proxy stays.
+        assert_eq!(sync_veilo(&[us]).unwrap(), (0, 0));
+        let names: Vec<String> = list().unwrap().into_iter().map(|p| p.name).collect();
+        assert!(names.contains(&"Veilo · USA".to_string()));
+        assert!(!names.contains(&"Veilo · Germany".to_string()));
+        assert!(names.contains(&"My SOCKS".to_string()));
+
+        // An empty list (a blip or no plan) must not wipe existing locations.
+        assert_eq!(sync_veilo(&[]).unwrap(), (0, 0));
+        assert!(list().unwrap().iter().any(|p| p.name == "Veilo · USA"));
+
+        std::env::remove_var("VEILO_QA_CONFIG_ROOT");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
