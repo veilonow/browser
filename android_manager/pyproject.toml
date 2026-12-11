@@ -12,6 +12,7 @@ dependencies = [
   "uvicorn[standard]>=0.30,<1",
   "pydantic>=2,<3",
   "python-dotenv>=1,<2",
+  "frida==17.25.0",
 ]
 
 [project.optional-dependencies]
@@ -30,3 +31,6 @@ testpaths = ["tests"]
 
 [tool.setuptools.packages.find]
 include = ["android_manager*"]
+
+[tool.setuptools.package-data]
+android_manager = ["scripts/*.js"]

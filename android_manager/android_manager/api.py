@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
 from android_manager.adb_service import AdbService
+from android_manager.frida_service import FridaService
 from android_manager.inspect_service import InspectService
 from android_manager.avd_service import AvdService
 from android_manager.config import AndroidManagerConfig, load_config
@@ -56,6 +57,10 @@ class SetProxyRequest(BaseModel):
     host: str
     port: int
     proxy_id: str | None = None
+
+
+class FridaLaunchRequest(BaseModel):
+    package: str
 
 
 def _cfg(config_path: str | None = None) -> AndroidManagerConfig:
@@ -138,6 +143,13 @@ def create_app(config_path: str | None = None) -> FastAPI:
     os.environ["VEILO_ANDROID_HOME"] = str(tools)
     setup = SetupService(tools, boot.avd_system_image)
     setup.use_installed_sdk()
+    # One FridaService for the app's lifetime: it keeps the injected sessions alive per phone.
+    frida_holder: dict[str, FridaService] = {}
+
+    def _frida() -> FridaService:
+        if "svc" not in frida_holder:
+            frida_holder["svc"] = FridaService(_avd(_cfg(config_path)))
+        return frida_holder["svc"]
 
     @app.get("/setup")
     def setup_status() -> dict[str, object]:
@@ -388,7 +400,53 @@ def create_app(config_path: str | None = None) -> FastAPI:
         if _runtime(cfg) != "windows_avd":
             return {"ok": True}
         try:
+            _frida().shutdown_server(item.adb_port)
+        except Exception:  # noqa: BLE001 - frida teardown must not block stopping inspection
+            pass
+        try:
             return InspectService(_avd(cfg, item.image)).stop(item.adb_port)
+        except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+            raise _runtime_http_error(e)
+
+    @app.get("/instances/{instance_id}/apps")
+    def list_apps(instance_id: str) -> dict[str, object]:
+        cfg = _cfg(config_path)
+        try:
+            item = _store(config_path).get_instance(instance_id)
+        except KeyError as e:
+            raise _not_found(e)
+        if _runtime(cfg) != "windows_avd":
+            raise HTTPException(status_code=400, detail="Listing apps works on phones made in Veilo (Android emulator) only.")
+        try:
+            return {"apps": _frida().list_apps(item.adb_port)}
+        except (RuntimeError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+            raise _runtime_http_error(e)
+
+    @app.post("/instances/{instance_id}/frida/launch")
+    def frida_launch(instance_id: str, body: FridaLaunchRequest) -> dict[str, object]:
+        cfg = _cfg(config_path)
+        try:
+            item = _store(config_path).get_instance(instance_id)
+        except KeyError as e:
+            raise _not_found(e)
+        if _runtime(cfg) != "windows_avd":
+            raise HTTPException(status_code=400, detail="Inspecting pinned apps works on phones made in Veilo (Android emulator) only.")
+        try:
+            return _frida().launch(item.adb_port, body.package)
+        except (RuntimeError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+            raise _runtime_http_error(e)
+
+    @app.post("/instances/{instance_id}/frida/stop")
+    def frida_stop(instance_id: str) -> dict[str, object]:
+        cfg = _cfg(config_path)
+        try:
+            item = _store(config_path).get_instance(instance_id)
+        except KeyError as e:
+            raise _not_found(e)
+        if _runtime(cfg) != "windows_avd":
+            return {"ok": True, "stopped": None}
+        try:
+            return _frida().stop(item.adb_port)
         except (RuntimeError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
             raise _runtime_http_error(e)
 

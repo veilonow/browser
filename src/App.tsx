@@ -2688,6 +2688,9 @@ function TrafficView() {
   const [sel, setSel] = useState<TrafficEntry | null>(null);
   const [body, setBody] = useState<{ id: number; text: string } | null>(null);
   const [edit, setEdit] = useState<{ id: number; method: string; url: string; headers: string; body: string } | null>(null);
+  const [apps, setApps] = useState<{ package: string; name: string }[]>([]);
+  const [appPick, setAppPick] = useState("");
+  const [hooked, setHooked] = useState<string | null>(null);
 
   useEffect(() => {
     invoke<ProfileMeta[]>("profile_list").then((l) => {
@@ -2705,6 +2708,7 @@ function TrafficView() {
     cursor.current = { rev: 0, generation: 0 };
     setRows(new Map());
     setSel(null);
+    setApps([]); setAppPick(""); setHooked(null);
     let stop = false;
     const tick = async () => {
       try {
@@ -2785,6 +2789,19 @@ function TrafficView() {
     const r = await invoke<{ body: string; base64: boolean }>("traffic_body", { profileId: pid, id });
     setBody({ id, text: r.base64 ? `(binary, ${formatBytes(r.body.length * 0.75)}: not shown)` : prettyBody(r.body, sel?.mime ?? "") });
   });
+  const loadApps = () => run(async () => {
+    const r = await invoke<{ apps: { package: string; name: string }[] }>("android_get", { path: `/instances/${phoneId}/apps` });
+    setApps(r.apps ?? []);
+    if (!r.apps?.length) toast.ok("No user-installed apps found on this phone.");
+  });
+  const inspectApp = () => appPick && run(async () => {
+    const r = await invoke<{ package: string }>("android_post", { path: `/instances/${phoneId}/frida/launch`, body: { package: appPick } });
+    setHooked(r.package);
+  }, "App restarted with its certificate-pinning and root checks switched off. Its traffic now appears here.");
+  const stopApp = () => run(async () => {
+    await invoke("android_post", { path: `/instances/${phoneId}/frida/stop`, body: {} });
+    setHooked(null);
+  }, "Stopped. The app runs normally again.");
 
   const q = search.trim().toLowerCase();
   const list = [...rows.values()].filter((r) => !q || r.url.toLowerCase().includes(q) || r.method.toLowerCase() === q || String(r.status ?? "").startsWith(q)).sort((a, b) => b.id - a.id).slice(0, 800);
@@ -2830,6 +2847,32 @@ function TrafficView() {
             the browser, so there's no certificate to install and websites still see the profile's normal connection. Pick a profile and
             click <b>Open with inspector</b>; if it's already open, close its window first. Works with Chrome-family profiles, not Firefox.
           </p>
+        </div>
+      )}
+
+      {snap.alive && phoneId && (
+        <div className="card traffic-rules">
+          <div className="traffic-rules-head">
+            <b>Inspect a pinned app</b>
+            {hooked
+              ? <button className="btn-ghost btn-sm" onClick={stopApp} disabled={busy}>Stop</button>
+              : <button className="btn-ghost btn-sm" onClick={loadApps} disabled={busy}>Load apps</button>}
+          </div>
+          <p className="muted small" style={{ margin: "0 0 8px" }}>
+            For apps marked <b>Pinned</b>, or ones that refuse to run on a rooted phone. Pick one and Veilo restarts it with its
+            certificate-pinning and root checks switched off, so its traffic flows into the list below. One app at a time; the first use
+            downloads a small helper (~45 MB).
+          </p>
+          {apps.length > 0 && !hooked && (
+            <div className="traffic-rule">
+              <select className="traffic-rule-target" style={{ flex: 1 }} value={appPick} onChange={(e) => setAppPick(e.target.value)}>
+                <option value="">Choose an app…</option>
+                {apps.map((a) => <option key={a.package} value={a.package}>{a.name} — {a.package}</option>)}
+              </select>
+              <button className="btn-primary btn-sm" onClick={inspectApp} disabled={busy || !appPick}>Inspect app</button>
+            </div>
+          )}
+          {hooked && <p className="small" style={{ margin: 0 }}>Bypassing <b>{hooked}</b>. Open the app and use it, then watch its requests below.</p>}
         </div>
       )}
 

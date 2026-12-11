@@ -46,7 +46,7 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install ".[dev]" pyinstaller
           python -m pytest -q
-          pyinstaller --onefile --name android-manager --collect-submodules uvicorn --paths . pyinstaller_entry.py
+          pyinstaller --onefile --name android-manager --collect-submodules uvicorn --collect-all frida --collect-data android_manager --paths . pyinstaller_entry.py
           mkdir -p ../src-tauri/binaries
           cp dist/android-manager.exe ../src-tauri/binaries/android-manager-x86_64-pc-windows-msvc.exe
 
