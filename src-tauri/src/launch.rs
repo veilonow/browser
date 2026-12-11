@@ -75,13 +75,15 @@ pub async fn launch_profile(
     }
     cmd.arg("--no-first-run");
     cmd.arg("--no-default-browser-check");
+    // Chromium keeps only the LAST --load-extension flag, so every unpacked
+    // extension (phone/GPU spoof + curated catalog) must go in one comma-joined flag.
+    let mut ext_dirs: Vec<PathBuf> = Vec::new();
     // Phones need the profile extension on every OS: it carries the device's screen,
     // touch and platform as well as its GPU.
     let phone = crate::mobile::device_of(&raw);
     if let Some(d) = phone {
         cmd.args(d.launch_args());
-        let ext = crate::gpu_override::write_extension_with(&udd, d.gpu_vendor, d.gpu_renderer, &d.page_script())?;
-        cmd.arg(format!("--load-extension={}", ext.display()));
+        ext_dirs.push(crate::gpu_override::write_extension_with(&udd, d.gpu_vendor, d.gpu_renderer, &d.page_script())?);
         cmd.arg("--disable-features=WebGPU");
     }
     // The engine spoofs GPU strings only on Linux; elsewhere a profile extension does it,
@@ -93,9 +95,15 @@ pub async fn launch_profile(
             crate::engine::seed_of(&raw, profile_id),
             crate::engine::platform_of(&raw),
         ));
-        let ext = crate::gpu_override::write_extension(&udd, vendor, renderer)?;
-        cmd.arg(format!("--load-extension={}", ext.display()));
+        ext_dirs.push(crate::gpu_override::write_extension(&udd, vendor, renderer)?);
         cmd.arg("--disable-features=WebGPU");
+    }
+    // Curated catalog extensions (Cookie-Editor, etc.) — only ones already unpacked,
+    // so a launch never blocks on the network.
+    ext_dirs.extend(crate::extensions::cached_enabled_dirs());
+    if !ext_dirs.is_empty() {
+        let joined = ext_dirs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(",");
+        cmd.arg(format!("--load-extension={joined}"));
     }
     // Fixed OSCrypt keys so cookies.rs can read and write the cookie store.
     #[cfg(target_os = "linux")]

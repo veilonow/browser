@@ -6,6 +6,9 @@
   --bg-1: #11141c;
   --bg-2: #181c26;
   --bg-3: #1f242f;
+  /* Opaque backdrop for floating popovers (dropdown menus) — never translucent,
+     so the form behind can't show through. Each vibe sets its own. */
+  --pop-bg: #181c26;
   --bg-hover: #1d2230;
   --bd-1: #232734;
   --bd-2: #2d3242;
@@ -65,6 +68,7 @@
   --bg-1: #ffffff;
   --bg-2: #ffffff;
   --bg-3: #f3f4fb;
+  --pop-bg: #ffffff;
   --bg-hover: #eef0fb;
   --bd-1: #e6e8f1;
   --bd-2: #d6d9e6;
@@ -107,6 +111,8 @@
   --bg-1: rgba(255, 255, 255, .055);
   --bg-2: rgba(255, 255, 255, .07);
   --bg-3: rgba(255, 255, 255, .1);
+  /* Opaque — a translucent menu would show the form through it. */
+  --pop-bg: #141a2b;
   --bg-hover: rgba(255, 255, 255, .09);
   --bd-1: rgba(255, 255, 255, .1);
   --bd-2: rgba(255, 255, 255, .16);
@@ -162,6 +168,7 @@
   --bg-1: #17110f;
   --bg-2: #1e1613;
   --bg-3: #261b17;
+  --pop-bg: #1e1613;
   --bg-hover: #241a16;
   --bd-1: #352722;
   --bd-2: #45322b;
@@ -1210,7 +1217,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
      so it escapes any overflow/scroll clipping along the editor tree.
      Sits above modals (≤300) but below the titlebar drag strip. */
   position: fixed;
-  background: var(--bg-2);
+  background: var(--pop-bg);
   border: 1px solid var(--bd-2);
   border-radius: var(--radius);
   box-shadow: 0 10px 30px rgba(0, 0, 0, .5);

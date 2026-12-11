@@ -262,6 +262,10 @@ type Settings = {
   android_manager_fake_runtime?: boolean;
   android_auto_create_default_instance?: boolean;
   open_check_on_launch?: boolean;
+  extensions_enabled?: boolean;
+  extension_ids?: string[];
+  warmup_sites?: string[];
+  warmup_dwell_secs?: number;
 };
 type ApiInfo = {
   enabled: boolean;
@@ -1352,6 +1356,15 @@ function BrowsersView() {
     } catch (e) { toast.err(String(e)); }
   };
 
+  const warmUp = async (p: ProfileMeta) => {
+    if (running[p.id]) { toast.err("Close this profile's window first — warm-up runs its own private session."); return; }
+    toast.info(`Warming up ${p.name || "profile"} in the background…`);
+    try {
+      const r = await invoke<{ visited: number; failed: number }>("profile_warmup", { profileId: p.id });
+      toast.ok(`Warm-up done — visited ${r.visited} site${r.visited === 1 ? "" : "s"}, built history & cookies.`);
+    } catch (e) { toast.err(String(e)); }
+  };
+
   const exportCookies = async (p: ProfileMeta) => {
     try {
       const path = await saveDialog({
@@ -1424,6 +1437,7 @@ function BrowsersView() {
   ) => [
     { label: running[p.id] ? "Stop" : "Launch", onClick: () => startStop(p) },
     { label: "Edit", onClick: () => expand(p.id) },
+    { label: "Warm up", onClick: () => warmUp(p) },
     { label: "Clone", onClick: () => cloneProfile(p.id) },
     { label: p.pinned ? "Unpin" : "Pin to top", onClick: () => togglePin(p) },
     { sep: true, label: "", onClick: () => {} },
@@ -5628,6 +5642,18 @@ function SettingsView({ vibe, setVibe }: { vibe: Vibe; setVibe: (v: Vibe) => voi
     try { await invoke("settings_save", { value: s }); toast.ok("Settings saved"); }
     catch (e) { toast.err(String(e)); }
   };
+  const [extBusy, setExtBusy] = useState(false);
+  // Persist the IDs, then fetch+unpack any that aren't cached yet.
+  const saveAndInstallExts = async () => {
+    setExtBusy(true);
+    try {
+      await invoke("settings_save", { value: s });
+      const r = await invoke<{ installed: string[]; failed: [string, string][] }>("extensions_install");
+      if (r.failed.length) toast.err(`${r.installed.length} ready, ${r.failed.length} failed (${r.failed.map((f) => f[0]).join(", ")})`);
+      else toast.ok(`Extensions ready (${r.installed.length}).`);
+    } catch (e) { toast.err(String(e)); }
+    finally { setExtBusy(false); }
+  };
   return (
     <section className="page settings-page">
       <Topbar crumbs={["System", "App settings"]} search="" onSearch={() => {}} />
@@ -5670,6 +5696,57 @@ function SettingsView({ vibe, setVibe }: { vibe: Vibe; setVibe: (v: Vibe) => voi
             onChange={(e) => setS({ ...s, open_check_on_launch: e.target.checked })}
           />
           <span className="lbl">Open the profile check when a profile launches</span>
+        </label>
+      </div>
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <h3>Extensions</h3>
+        <p className="muted small" style={{ marginBottom: 10 }}>Load curated Chrome extensions into every Chromium profile. Cookie-Editor is included so you can view and edit each profile's cookies. Add more by their Chrome Web Store ID — the 32-letter code in the store URL — one per line.</p>
+        <label className="row-inline">
+          <input
+            type="checkbox"
+            checked={s.extensions_enabled ?? true}
+            onChange={(e) => setS({ ...s, extensions_enabled: e.target.checked })}
+          />
+          <span className="lbl">Load extensions into profiles</span>
+        </label>
+        <label style={{ marginTop: 10, display: "block" }}>
+          <span className="lbl">Web Store extension IDs (one per line)</span>
+          <textarea
+            className="mono"
+            rows={3}
+            spellCheck={false}
+            value={(s.extension_ids ?? []).join("\n")}
+            onChange={(e) => setS({ ...s, extension_ids: e.target.value.split(/\s+/).map((x) => x.trim()).filter(Boolean) })}
+          />
+        </label>
+        <button className="btn-ghost btn-sm" style={{ marginTop: 10 }} disabled={extBusy} onClick={saveAndInstallExts}>
+          {extBusy ? "Installing…" : "Save & install extensions"}
+        </button>
+      </div>
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <h3>Profile warm-up</h3>
+        <p className="muted small" style={{ marginBottom: 10 }}>Right-click a profile and choose <strong>Warm up</strong> to run a quick headless session through everyday sites, so the profile carries real history and cookies before you use it. Leave the sites box empty to use the built-in list.</p>
+        <label>
+          <span className="lbl">Seconds on each page</span>
+          <input
+            type="number"
+            min={2}
+            max={30}
+            value={s.warmup_dwell_secs || 6}
+            onChange={(e) => setS({ ...s, warmup_dwell_secs: Number(e.target.value) || 6 })}
+          />
+        </label>
+        <label style={{ marginTop: 10, display: "block" }}>
+          <span className="lbl">Sites (one per line, optional)</span>
+          <textarea
+            className="mono"
+            rows={3}
+            spellCheck={false}
+            value={(s.warmup_sites ?? []).join("\n")}
+            onChange={(e) => setS({ ...s, warmup_sites: e.target.value.split(/\s+/).map((x) => x.trim()).filter(Boolean) })}
+          />
         </label>
       </div>
 

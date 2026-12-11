@@ -28,6 +28,8 @@ mod xray;
 mod runtime;
 mod settings;
 mod store;
+mod extensions;
+mod warmup;
 
 use serde_json::Value;
 
@@ -894,6 +896,25 @@ async fn launch(profile_id: String) -> Result<u32, String> {
         .map_err(|e| e.to_string())
 }
 
+// ---- Curated extensions ----
+
+/// Download + unpack any enabled catalog extensions not already cached. Called
+/// from Settings after the extension list changes; a launch only uses cached ones.
+#[tauri::command]
+async fn extensions_install() -> Result<serde_json::Value, String> {
+    let (ok, fail) = extensions::install_enabled().await;
+    Ok(serde_json::json!({ "installed": ok, "failed": fail }))
+}
+
+// ---- Profile warm-up ----
+
+/// Run a short headless warm-up of the profile through everyday sites so it
+/// carries real history and cookies before first use.
+#[tauri::command]
+async fn profile_warmup(profile_id: String) -> Result<warmup::WarmupReport, String> {
+    warmup::warm_up(&profile_id).await.map_err(|e| format!("{e:#}"))
+}
+
 // ---- Traffic inspector (beta) ----
 
 /// Opens the profile with the inspector attached, or attaches to its inspector-enabled run.
@@ -1303,6 +1324,8 @@ pub fn run() {
             vphone_open_app,
             account_overview,
             account_buy_premium,
+            extensions_install,
+            profile_warmup,
         ])
         .setup(|app| {
             let _ = APP_HANDLE.set(app.handle().clone());

@@ -47,6 +47,22 @@ pub struct Settings {
     /// Open the Veilo profile-check page when a profile launches.
     #[serde(default = "default_open_check_on_launch")]
     pub open_check_on_launch: bool,
+
+    // ---- Curated extensions (Chromium profiles) ----
+    /// Master switch for loading catalog extensions into profiles.
+    #[serde(default = "default_extensions_enabled")]
+    pub extensions_enabled: bool,
+    /// Chrome Web Store ids to load; Cookie-Editor ships enabled by default.
+    #[serde(default = "default_extension_ids")]
+    pub extension_ids: Vec<String>,
+
+    // ---- Profile warm-up ----
+    /// Sites a warm-up visits; empty = the built-in default list.
+    #[serde(default)]
+    pub warmup_sites: Vec<String>,
+    /// Seconds a warm-up dwells on each page (0 = default).
+    #[serde(default)]
+    pub warmup_dwell_secs: u64,
 }
 
 fn default_theme() -> String {
@@ -81,6 +97,14 @@ fn default_open_check_on_launch() -> bool {
     true
 }
 
+fn default_extensions_enabled() -> bool {
+    true
+}
+
+fn default_extension_ids() -> Vec<String> {
+    vec![crate::extensions::COOKIE_EDITOR_ID.to_string()]
+}
+
 fn default_android_auto_create_default_instance() -> bool {
     true
 }
@@ -103,6 +127,10 @@ pub fn load() -> Result<Settings> {
             android_manager_fake_runtime: false,
             android_auto_create_default_instance: default_android_auto_create_default_instance(),
             open_check_on_launch: default_open_check_on_launch(),
+            extensions_enabled: default_extensions_enabled(),
+            extension_ids: default_extension_ids(),
+            warmup_sites: Vec::new(),
+            warmup_dwell_secs: 0,
         });
     }
     let body = fs::read_to_string(&path)?;
