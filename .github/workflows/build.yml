@@ -72,10 +72,27 @@ jobs:
         shell: bash
         run: echo "v=$(node -p "require('./src-tauri/tauri.conf.json').version")" >> "$GITHUB_OUTPUT"
 
+      # Releases are immutable, so a second run for a version that is already out would fail
+      # trying to replace its installer. Skip publishing in that case so re-runs stay green.
+      - name: Skip if this version is already released
+        id: exists
+        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', steps.version.outputs.v) }}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$TAG is already published; bump the version to release a new build."
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # The action uploads into a draft before publishing, which immutable releases
       # require; a release published by hand first can never get its installer.
       - name: Publish release
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        if: (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && steps.exists.outputs.already == 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', steps.version.outputs.v) }}
