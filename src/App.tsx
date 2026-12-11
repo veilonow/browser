@@ -2661,11 +2661,17 @@ type TrafficEntry = TrafficRow & {
   status_text: string; protocol: string; remote_ip: string; req_headers: Header[]; post_data: string | null; resp_headers: Header[];
 };
 type PausedReq = { id: number; method: string; url: string; rtype: string; headers: Header[]; post_data: string | null };
-type ReplaceRule = { on: boolean; find: string; replace: string };
+type ReplaceRule = { on: boolean; find: string; replace: string; target: string };
 type InterceptCfg = { on: boolean; filter: string; types: string[]; rules: ReplaceRule[] };
 type TrafficSnap = { alive: boolean; rows: TrafficRow[]; rev: number; generation: number; reset: boolean; paused: PausedReq[]; intercept?: InterceptCfg };
 
 const INTERCEPT_TYPES = ["Document", "XHR", "Fetch", "Script", "Stylesheet", "Image", "Font", "Media", "Other"];
+const RULE_TARGETS: { value: string; label: string }[] = [
+  { value: "req_headers", label: "Request header" },
+  { value: "req_body", label: "Request body" },
+  { value: "resp_headers", label: "Response header" },
+  { value: "resp_body", label: "Response body" },
+];
 
 function TrafficView() {
   const [profiles, setProfiles] = useState<ProfileMeta[]>([]);
@@ -2851,10 +2857,10 @@ function TrafficView() {
         <div className="card traffic-rules">
           <div className="traffic-rules-head">
             <b>Match &amp; replace in request headers</b>
-            <button className="btn-ghost btn-sm" onClick={() => applyIntercept({ ...cfg, rules: [...cfg.rules, { on: true, find: "", replace: "" }] })} disabled={busy}>Add rule</button>
+            <button className="btn-ghost btn-sm" onClick={() => applyIntercept({ ...cfg, rules: [...cfg.rules, { on: true, find: "", replace: "", target: "req_headers" }] })} disabled={busy}>Add rule</button>
           </div>
           <p className="muted small" style={{ margin: "0 0 8px" }}>
-            Every request's headers are searched for the exact text on the left and it's swapped for the text on the right — on all requests, whether or not you're pausing. Add as many as you need.
+            Each rule searches the part you pick for the exact text on the left and swaps it for the text on the right — on every request or response, whether or not you're pausing. Add as many as you need.
           </p>
           {cfg.rules.map((r, i) => {
             const setRule = (patch: Partial<ReplaceRule>, apply: boolean) => {
@@ -2864,6 +2870,9 @@ function TrafficView() {
             return (
               <div className={`traffic-rule ${r.on ? "" : "off"}`} key={i}>
                 <input type="checkbox" checked={r.on} title="Turn this rule on or off" onChange={(e) => setRule({ on: e.target.checked }, true)} />
+                <select className="traffic-rule-target" value={r.target} onChange={(e) => setRule({ target: e.target.value }, true)}>
+                  {RULE_TARGETS.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </select>
                 <input className="mono" placeholder="Find this exact text" value={r.find}
                   onChange={(e) => setRule({ find: e.target.value }, false)} onBlur={() => applyIntercept(cfg)} />
                 <span className="traffic-rule-arrow">→</span>
@@ -2873,7 +2882,7 @@ function TrafficView() {
               </div>
             );
           })}
-          {cfg.rules.length === 0 && <p className="muted small" style={{ margin: 0 }}>No rules yet. Click <b>Add rule</b> to rewrite a token, header value, or Accept-Encoding, for example.</p>}
+          {cfg.rules.length === 0 && <p className="muted small" style={{ margin: 0 }}>No rules yet. Click <b>Add rule</b> to rewrite a request or response — a token in a header, a value in the body, or a flag the server sends back.</p>}
         </div>
       )}
 

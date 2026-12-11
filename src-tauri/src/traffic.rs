@@ -148,6 +148,13 @@ pub struct ReplaceRule {
     pub on: bool,
     pub find: String,
     pub replace: String,
+    /// Where it applies: req_headers (default), req_body, resp_headers, resp_body.
+    #[serde(default = "default_target")]
+    pub target: String,
+}
+
+fn default_target() -> String {
+    "req_headers".to_string()
 }
 
 #[derive(Default)]
@@ -230,21 +237,21 @@ fn header_value<'a>(h: &'a Headers, name: &str) -> Option<&'a str> {
     h.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
 }
 
-/// Enabled rules with a non-empty find text.
-fn active_rules(rules: &[ReplaceRule]) -> impl Iterator<Item = &ReplaceRule> {
-    rules.iter().filter(|r| r.on && !r.find.is_empty())
+/// Enabled rules for one target (req_headers, req_body, resp_headers, resp_body).
+fn rules_on<'a>(rules: &'a [ReplaceRule], target: &str) -> Vec<&'a ReplaceRule> {
+    rules.iter().filter(|r| r.on && !r.find.is_empty() && r.target == target).collect()
 }
 
-/// Apply find→replace to every header value; returns the new headers and whether anything changed.
-fn apply_rules(rules: &[ReplaceRule], headers: &Headers) -> (Headers, bool) {
-    let rules: Vec<&ReplaceRule> = active_rules(rules).collect();
-    if rules.is_empty() {
+/// Apply a target's find→replace rules to every header value.
+fn apply_header_rules(rules: &[ReplaceRule], headers: &Headers, target: &str) -> (Headers, bool) {
+    let rs = rules_on(rules, target);
+    if rs.is_empty() {
         return (headers.clone(), false);
     }
     let mut out = headers.clone();
     let mut changed = false;
     for (_, value) in out.iter_mut() {
-        for r in &rules {
+        for r in &rs {
             if value.contains(&r.find) {
                 *value = value.replace(&r.find, &r.replace);
                 changed = true;
@@ -252,6 +259,42 @@ fn apply_rules(rules: &[ReplaceRule], headers: &Headers) -> (Headers, bool) {
         }
     }
     (out, changed)
+}
+
+/// Apply a target's find→replace rules to a body or other text.
+fn apply_text_rules(rules: &[ReplaceRule], text: &str, target: &str) -> (String, bool) {
+    let mut out = text.to_string();
+    let mut changed = false;
+    for r in rules_on(rules, target) {
+        if out.contains(&r.find) {
+            out = out.replace(&r.find, &r.replace);
+            changed = true;
+        }
+    }
+    (out, changed)
+}
+
+fn needs_request_stage(cfg: &InterceptCfg) -> bool {
+    cfg.on || !rules_on(&cfg.rules, "req_headers").is_empty() || !rules_on(&cfg.rules, "req_body").is_empty()
+}
+
+fn needs_response_stage(cfg: &InterceptCfg) -> bool {
+    !rules_on(&cfg.rules, "resp_headers").is_empty() || !rules_on(&cfg.rules, "resp_body").is_empty()
+}
+
+fn b64_decode(s: &str) -> Vec<u8> {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.decode(s).unwrap_or_default()
+}
+
+fn b64_encode(b: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::STANDARD.encode(b)
+}
+
+/// A fulfilled body is already decoded, so its length and encoding headers must be dropped.
+fn strip_body_headers(headers: &Headers) -> Headers {
+    headers.iter().filter(|(k, _)| !matches!(k.to_ascii_lowercase().as_str(), "content-encoding" | "content-length")).cloned().collect()
 }
 
 /// Empty type list means pause everything.
@@ -272,6 +315,7 @@ fn headers_to_cdp(headers: &Headers) -> Value {
 enum Act {
     Attach { sid: String, kind: String, waiting: bool },
     Continue { session: String, params: Value },
+    Response { session: String, fetch_id: String, net: String, status: u16, headers: Headers, header_changed: bool },
 }
 
 impl Inspector {
@@ -396,15 +440,36 @@ impl Inspector {
                 }
             }
             "Fetch.requestPaused" => {
-                let r = &p["request"];
                 let fetch_id = p["requestId"].as_str().unwrap_or_default().to_string();
                 let net = p["networkId"].as_str().unwrap_or_default().to_string();
+
+                // Response stage: rewrite response headers here; the body is fetched in run_act.
+                if p.get("responseStatusCode").is_some() || p.get("responseErrorReason").is_some() {
+                    let status = p["responseStatusCode"].as_u64().unwrap_or(0) as u16;
+                    let (headers, header_changed) = apply_header_rules(&st.intercept.rules, &headers_of(p.get("responseHeaders")), "resp_headers");
+                    if header_changed && !net.is_empty() {
+                        if let Some(e) = st.entry_mut(&net) {
+                            e.edited = true;
+                            e.resp_headers = headers.clone();
+                        }
+                    }
+                    return vec![Act::Response { session, fetch_id, net, status, headers, header_changed }];
+                }
+
+                // Request stage.
+                let r = &p["request"];
                 let rtype = p["resourceType"].as_str().unwrap_or("Other").to_string();
                 let method = r["method"].as_str().unwrap_or("GET").to_string();
                 let url = format!("{}{}", r["url"].as_str().unwrap_or(""), r["urlFragment"].as_str().unwrap_or(""));
-                let post = r["postData"].as_str().map(str::to_string);
-                // Match-and-replace runs on every request, paused or not.
-                let (headers, changed) = apply_rules(&st.intercept.rules, &headers_of(r.get("headers")));
+                let (headers, h_changed) = apply_header_rules(&st.intercept.rules, &headers_of(r.get("headers")), "req_headers");
+                let (post, b_changed) = match r["postData"].as_str() {
+                    Some(b) => {
+                        let (n, c) = apply_text_rules(&st.intercept.rules, b, "req_body");
+                        (Some(n), c)
+                    }
+                    None => (None, false),
+                };
+                let changed = h_changed || b_changed;
 
                 if !net.is_empty() && !st.by_key.contains_key(&net) {
                     // A new tab's first request can pause before its page session is listening.
@@ -424,6 +489,9 @@ impl Inspector {
                         Some(e) => {
                             e.edited = true;
                             e.req_headers = headers.clone();
+                            if b_changed {
+                                e.post_data = post.clone();
+                            }
                         }
                         None => {
                             st.edited_req.insert(net.clone(), headers.clone());
@@ -440,8 +508,13 @@ impl Inspector {
                 }
                 // Not held: send it on now, carrying any rule rewrite.
                 let mut params = json!({ "requestId": fetch_id });
-                if changed {
+                if h_changed {
                     params["headers"] = headers_to_cdp(&headers);
+                }
+                if b_changed {
+                    if let Some(body) = &post {
+                        params["postData"] = json!(b64_encode(body.as_bytes()));
+                    }
                 }
                 return vec![Act::Continue { session, params }];
             }
@@ -458,6 +531,74 @@ impl Inspector {
                     let _ = cdp.call(session_of(&session), "Fetch.continueRequest", params).await;
                 }
             }
+            Act::Response { session, fetch_id, net, status, headers, header_changed } => {
+                self.handle_response(session, fetch_id, net, status, headers, header_changed).await;
+            }
+        }
+    }
+
+    /// Release a paused response, rewriting its body if any resp_body rule matches.
+    async fn handle_response(&self, session: String, fetch_id: String, net: String, status: u16, headers: Headers, header_changed: bool) {
+        let Ok(cdp) = self.cdp() else { return };
+        let s = session_of(&session);
+        let body_rules: Vec<ReplaceRule> = {
+            let st = self.state.lock().unwrap();
+            rules_on(&st.intercept.rules, "resp_body").into_iter().cloned().collect()
+        };
+        // Headers only: let Chrome keep streaming the untouched body.
+        let continue_response = |headers: Headers| {
+            let mut params = json!({ "requestId": fetch_id });
+            if header_changed {
+                params["responseCode"] = json!(status);
+                params["responseHeaders"] = headers_to_cdp(&headers);
+            }
+            params
+        };
+        if body_rules.is_empty() {
+            let _ = cdp.call(s, "Fetch.continueResponse", continue_response(headers)).await;
+            return;
+        }
+        // Body rules: fetch the decoded body, rewrite if it is text, then fulfill.
+        let got = cdp.call(s, "Fetch.getResponseBody", json!({ "requestId": fetch_id })).await;
+        let Ok(got) = got else {
+            // No body to read (204, redirect, HEAD): nothing to rewrite.
+            let _ = cdp.call(s, "Fetch.continueResponse", continue_response(headers)).await;
+            return;
+        };
+        let raw = got["body"].as_str().unwrap_or("");
+        let bytes = if got["base64Encoded"].as_bool().unwrap_or(false) { b64_decode(raw) } else { raw.as_bytes().to_vec() };
+        let Ok(text) = std::str::from_utf8(&bytes) else {
+            // Binary (image, font, video): don't corrupt it.
+            let _ = cdp.call(s, "Fetch.continueResponse", continue_response(headers)).await;
+            return;
+        };
+        let (new_text, body_changed) = apply_text_rules(&body_rules, text, "resp_body");
+        if !body_changed && !header_changed {
+            let _ = cdp.call(s, "Fetch.continueResponse", json!({ "requestId": fetch_id })).await;
+            return;
+        }
+        let final_bytes = new_text.into_bytes();
+        self.update_by_net(&net, |e| {
+            e.edited = true;
+            if header_changed {
+                e.resp_headers = headers.clone();
+            }
+            e.resp_body = Some(final_bytes.clone());
+            e.size = Some(final_bytes.len() as f64);
+        });
+        let params = json!({
+            "requestId": fetch_id,
+            "responseCode": status,
+            "responseHeaders": headers_to_cdp(&strip_body_headers(&headers)),
+            "body": b64_encode(&final_bytes),
+        });
+        let _ = cdp.call(s, "Fetch.fulfillRequest", params).await;
+    }
+
+    fn update_by_net(&self, net: &str, f: impl FnOnce(&mut Entry)) {
+        let mut st = self.state.lock().unwrap();
+        if let Some(e) = st.entry_mut(net) {
+            f(e);
         }
     }
 
@@ -525,23 +666,15 @@ impl Inspector {
 
     pub async fn body(&self, id: u64) -> Result<(String, bool)> {
         let e = self.entry(id).ok_or_else(|| anyhow!("That request is no longer in the list."))?;
-        if self.mitm.is_some() {
-            let b = self
-                .state
-                .lock()
-                .unwrap()
-                .entries
-                .iter()
-                .find(|x| x.id == id)
-                .and_then(|x| x.resp_body.clone())
-                .ok_or_else(|| anyhow!("The response hasn't finished yet, or had no body."))?;
+        // A stored body is one we rewrote (phone proxy, or a browser response rule): show that.
+        if let Some(b) = self.state.lock().unwrap().entries.iter().find(|x| x.id == id).and_then(|x| x.resp_body.clone()) {
             return Ok(match String::from_utf8(b) {
                 Ok(t) => (t, false),
-                Err(e) => {
-                    use base64::Engine;
-                    (base64::engine::general_purpose::STANDARD.encode(e.into_bytes()), true)
-                }
+                Err(e) => (b64_encode(&e.into_bytes()), true),
             });
+        }
+        if self.mitm.is_some() {
+            return Err(anyhow!("The response hasn't finished yet, or had no body."));
         }
         anyhow::ensure!(!e.session.is_empty(), "This tab opened before the inspector could read it, so its response wasn't captured. Reload the page to see it.");
         let r = self
@@ -563,12 +696,18 @@ impl Inspector {
         // Fetch runs on the browser session (so a new tab's first request is caught too) and
         // on every request: the type/URL filter decides pausing in our handler, and rules apply
         // whether or not we pause. It stays on while pausing OR while any rule is active.
-        let needed = cfg.on || active_rules(&cfg.rules).next().is_some();
-        if needed {
-            self.cdp()?.call(None, "Fetch.enable", json!({ "patterns": [{ "urlPattern": "*", "requestStage": "Request" }] })).await?;
-        } else {
+        let mut patterns: Vec<Value> = vec![];
+        if needs_request_stage(&cfg) {
+            patterns.push(json!({ "urlPattern": "*", "requestStage": "Request" }));
+        }
+        if needs_response_stage(&cfg) {
+            patterns.push(json!({ "urlPattern": "*", "requestStage": "Response" }));
+        }
+        if patterns.is_empty() {
             self.forward_all().await;
             self.cdp()?.call(None, "Fetch.disable", json!({})).await?;
+        } else {
+            self.cdp()?.call(None, "Fetch.enable", json!({ "patterns": patterns })).await?;
         }
         Ok(())
     }
@@ -662,7 +801,7 @@ impl Inspector {
     /// Rewrite request headers in place by the active rules; true if anything changed. Phone side.
     pub fn apply_request_rules(&self, headers: &mut Headers) -> bool {
         let st = self.state.lock().unwrap();
-        let (new, changed) = apply_rules(&st.intercept.rules, headers);
+        let (new, changed) = apply_header_rules(&st.intercept.rules, headers, "req_headers");
         if changed {
             *headers = new;
         }
@@ -1015,21 +1154,21 @@ mod tests {
     #[test]
     fn replace_rules_rewrite_header_values_and_report_change() {
         let rules = vec![
-            ReplaceRule { on: true, find: "TOKEN_HERE".into(), replace: "secret-123".into() },
-            ReplaceRule { on: true, find: "gzip, deflate, br".into(), replace: "identity".into() },
-            ReplaceRule { on: false, find: "Mozilla".into(), replace: "nope".into() },
+            ReplaceRule { on: true, find: "TOKEN_HERE".into(), replace: "secret-123".into(), target: "req_headers".into() },
+            ReplaceRule { on: true, find: "gzip, deflate, br".into(), replace: "identity".into(), target: "req_headers".into() },
+            ReplaceRule { on: false, find: "Mozilla".into(), replace: "nope".into(), target: "req_headers".into() },
         ];
         let headers = vec![
             ("Authorization".to_string(), "Bearer TOKEN_HERE".to_string()),
             ("Accept-Encoding".to_string(), "gzip, deflate, br".to_string()),
             ("User-Agent".to_string(), "Mozilla/5.0".to_string()),
         ];
-        let (out, changed) = apply_rules(&rules, &headers);
+        let (out, changed) = apply_header_rules(&rules, &headers, "req_headers");
         assert!(changed);
         assert_eq!(out[0].1, "Bearer secret-123");
         assert_eq!(out[1].1, "identity");
         assert_eq!(out[2].1, "Mozilla/5.0", "disabled rule leaves the value alone");
-        let (_, changed2) = apply_rules(&rules, &vec![("X".to_string(), "nothing to match".to_string())]);
+        let (_, changed2) = apply_header_rules(&rules, &vec![("X".to_string(), "nothing to match".to_string())], "req_headers");
         assert!(!changed2);
     }
 
@@ -1042,7 +1181,7 @@ mod tests {
                 on: true,
                 filter: String::new(),
                 types: vec!["Document".into()],
-                rules: vec![ReplaceRule { on: true, find: "PLACEHOLDER".into(), replace: "real".into() }],
+                rules: vec![ReplaceRule { on: true, find: "PLACEHOLDER".into(), replace: "real".into(), target: "req_headers".into() }],
             };
         }
         // A Document request matches the type filter: it pauses, with the rule already applied.
@@ -1165,6 +1304,70 @@ mod live {
         let (body, b64) = insp.body(e.id).await.unwrap();
         assert_eq!((body.as_str(), b64), ("<p>served GET /rewritten HTTP/1.1</p>", false));
         detach("live").await;
+        let _ = child.kill().await;
+        let _ = std::fs::remove_dir_all(&udd);
+    }
+
+    /// Live check that a resp_body rule changes what the page actually renders.
+    #[tokio::test]
+    #[ignore]
+    async fn traffic_live_rewrites_the_response_body_the_page_sees() {
+        let chrome = std::env::var("VEILO_CHROME").unwrap_or("/usr/bin/google-chrome".into());
+        let srv = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = srv.local_addr().unwrap().port();
+        tokio::spawn(async move {
+            loop {
+                let (mut s, _) = srv.accept().await.unwrap();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 2048];
+                    let _ = s.read(&mut buf).await;
+                    let body = "<html><body><h1>ORIGINAL_MARKER</h1></body></html>";
+                    let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
+                });
+            }
+        });
+        let udd = std::env::temp_dir().join(format!("veilo-traffic-resp-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&udd);
+        let mut child = tokio::process::Command::new(chrome)
+            .args(["--headless=new", "--no-sandbox", "--remote-debugging-port=0", "--no-first-run", "about:blank"])
+            .arg(format!("--user-data-dir={}", udd.display()))
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+            .spawn().unwrap();
+        let mut ws = None;
+        for _ in 0..100 {
+            if let Ok(t) = std::fs::read_to_string(udd.join("DevToolsActivePort")) {
+                let l: Vec<&str> = t.lines().collect();
+                if l.len() >= 2 { ws = Some(format!("ws://127.0.0.1:{}{}", l[0], l[1])); break; }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        let insp = attach("resp", &ws.expect("DevToolsActivePort")).await.unwrap();
+        // No manual pause; a response-body rule only.
+        insp.set_intercept(InterceptCfg {
+            on: false, filter: String::new(), types: vec![],
+            rules: vec![ReplaceRule { on: true, find: "ORIGINAL_MARKER".into(), replace: "SWAPPED_MARKER".into(), target: "resp_body".into() }],
+        }).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
+        insp.cdp().unwrap().call(None, "Target.createTarget", json!({ "url": "about:blank" })).await.unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        let page = { insp.state.lock().unwrap().sessions.last().cloned().unwrap() };
+        insp.cdp().unwrap().call(Some(&page), "Page.navigate", json!({ "url": format!("http://127.0.0.1:{port}/") })).await.ok();
+
+        // What the renderer ended up with — proof the browser received the rewritten body.
+        let mut rendered = String::new();
+        for _ in 0..100 {
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            if let Ok(v) = insp.cdp().unwrap().call(Some(&page), "Runtime.evaluate",
+                json!({ "expression": "document.body ? document.body.innerText : ''", "returnByValue": true })).await {
+                rendered = v["result"]["value"].as_str().unwrap_or("").to_string();
+                if rendered.contains("SWAPPED_MARKER") || rendered.contains("ORIGINAL_MARKER") { break; }
+            }
+        }
+        assert!(rendered.contains("SWAPPED_MARKER"), "page should show the rewritten text, got {rendered:?}");
+        assert!(!rendered.contains("ORIGINAL_MARKER"), "the original text should be gone");
+        let e = insp.state.lock().unwrap().entries.iter().find(|e| e.rtype == "Document" && e.edited).cloned();
+        assert!(e.is_some(), "the document row should be marked edited");
+        detach("resp").await;
         let _ = child.kill().await;
         let _ = std::fs::remove_dir_all(&udd);
     }
