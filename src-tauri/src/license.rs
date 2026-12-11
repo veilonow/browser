@@ -36,6 +36,12 @@ struct AccountFile {
     /// Invite-only features the shop turned on for this account, e.g. "iphone".
     #[serde(default)]
     features: Vec<String>,
+    /// None for accounts from before email confirmation; treated as verified.
+    #[serde(default)]
+    email_verified: Option<bool>,
+    /// A one-time message from the last sign-in, e.g. why the trial did not start.
+    #[serde(default)]
+    notice: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -49,6 +55,10 @@ pub struct AccountStatus {
     pub buy_url: String,
     pub reason: Option<String>,
     pub features: Vec<String>,
+    /// False only when the shop says this account's email is not confirmed yet.
+    pub email_verified: bool,
+    /// A message to show once, e.g. "this computer already used a free trial".
+    pub notice: Option<String>,
 }
 
 fn now() -> u64 {
@@ -156,6 +166,8 @@ pub fn status() -> AccountStatus {
             buy_url,
             reason: None,
             features: f.features.clone(),
+            email_verified: f.email_verified.unwrap_or(true),
+            notice: f.notice.clone(),
         },
         Err(e) => {
             // An expired license still says who is signed in and what they had.
@@ -173,6 +185,8 @@ pub fn status() -> AccountStatus {
                 buy_url,
                 reason: Some(e.to_string()),
                 features: Vec::new(),
+                email_verified: f.email_verified.unwrap_or(true),
+                notice: f.notice.clone(),
             }
         }
     }
@@ -187,6 +201,8 @@ struct ApiReply {
     signed_out: bool,
     #[serde(default)]
     account: Option<serde_json::Value>,
+    #[serde(default)]
+    notice: Option<String>,
 }
 
 fn features_of(account: &Option<serde_json::Value>) -> Vec<String> {
@@ -196,6 +212,11 @@ fn features_of(account: &Option<serde_json::Value>) -> Vec<String> {
         .and_then(|f| f.as_array())
         .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
         .unwrap_or_default()
+}
+
+/// None when the shop reply omits the flag (older shop), so status defaults to verified.
+fn verified_of(account: &Option<serde_json::Value>) -> Option<bool> {
+    account.as_ref()?.get("email_verified")?.as_bool()
 }
 
 async fn post(action: &str, body: serde_json::Value, token: Option<&str>) -> Result<ApiReply> {
@@ -218,10 +239,12 @@ pub async fn login(email: &str, password: &str) -> Result<AccountStatus> {
     let device_name = std::env::var("COMPUTERNAME")
         .or_else(|_| std::env::var("HOSTNAME"))
         .unwrap_or_else(|_| "Computer".into());
+    let mid = crate::machine_id::collect();
     let r = post(
         "login",
         serde_json::json!({ "email": email, "password": password,
-            "device_id": f.device_id, "device_name": device_name }),
+            "device_id": f.device_id, "device_name": device_name,
+            "machine_signals": mid.signals, "machine_id": mid.composite }),
         None,
     )
     .await?;
@@ -236,6 +259,8 @@ pub async fn login(email: &str, password: &str) -> Result<AccountStatus> {
     f.token = Some(token);
     f.license = Some(license);
     f.features = features_of(&r.account);
+    f.email_verified = verified_of(&r.account);
+    f.notice = r.notice;
     save(&f)?;
     Ok(status())
 }
@@ -251,10 +276,15 @@ pub async fn refresh() -> Result<AccountStatus> {
         f.token = None;
         f.license = None;
         f.features.clear();
+        f.email_verified = None;
+        f.notice = None;
         save(&f)?;
     } else if let Some(l) = r.license {
         f.license = Some(l);
         f.features = features_of(&r.account);
+        f.email_verified = verified_of(&r.account);
+        // The login notice is one-time; refresh clears it once the status is fresh.
+        f.notice = None;
         save(&f)?;
     } else if let Some(e) = r.error {
         bail!(e);
@@ -373,6 +403,12 @@ async fn authed(action: &str, body: serde_json::Value) -> Result<serde_json::Val
 /// Browser plan, wallet, proxy data and the premium catalog, as the shop sends them.
 pub async fn overview() -> Result<serde_json::Value> {
     authed("overview", serde_json::json!({})).await
+}
+
+/// Asks the shop to email the account's confirmation link again.
+pub async fn resend_verification() -> Result<()> {
+    authed("resend_verification", serde_json::json!({})).await?;
+    Ok(())
 }
 
 #[derive(Debug, Serialize)]

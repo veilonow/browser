@@ -4885,9 +4885,11 @@ type AccountStatus = {
   buy_url: string;
   reason: string | null;
   features?: string[];
+  email_verified: boolean;
+  notice: string | null;
 };
 
-const SIGNUP_URL = "https://veilonow.io/signup.php?plan=br-pro";
+const SIGNUP_URL = "https://veilonow.io/signup.php";
 /** Fired after a sign-out or refresh elsewhere, so the sign-in gate re-checks at once. */
 const ACCOUNT_CHANGED = "veilo-account-changed";
 
@@ -4898,6 +4900,7 @@ function AccountGate({ children }: { children: ReactNode }) {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [resent, setResent] = useState(false);
 
   useEffect(() => {
     const check = () => invoke<AccountStatus>("account_status").then(setSt).catch(() => {});
@@ -4913,6 +4916,19 @@ function AccountGate({ children }: { children: ReactNode }) {
     setErr(null);
     try {
       setSt(await invoke<AccountStatus>(cmd, args));
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const resend = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await invoke("account_resend_verification");
+      setResent(true);
     } catch (e) {
       setErr(String(e));
     } finally {
@@ -4956,10 +4972,30 @@ function AccountGate({ children }: { children: ReactNode }) {
               </a>
             </p>
           </form>
+        ) : !st.email_verified ? (
+          <div>
+            <h2>Confirm your email</h2>
+            <p className="muted small">
+              {st.notice ??
+                `We sent a confirmation link${st.email ? " to " + st.email : ""}. Open it to activate your account, then your free trial starts here automatically.`}
+            </p>
+            {st.email && <p className="small">Signed in as <b>{st.email}</b></p>}
+            <button className="btn-primary" disabled={busy || resent} onClick={resend}>
+              {resent ? "Email sent ✓" : busy ? "Sending…" : "Resend confirmation email"}
+            </button>
+            <div className="account-row">
+              <button className="btn-ghost btn-sm" disabled={busy} onClick={() => { setResent(false); run("account_refresh"); }}>
+                {busy ? "Checking…" : "I've confirmed — check again"}
+              </button>
+              <button className="btn-ghost btn-sm" disabled={busy} onClick={() => run("account_logout")}>
+                Sign out
+              </button>
+            </div>
+          </div>
         ) : (
           <div>
-            <h2>{st.until && st.until * 1000 < Date.now() ? "Your subscription has ended" : "Subscription check needed"}</h2>
-            <p className="muted small">{st.reason}</p>
+            <h2>{st.notice ? "Free trial unavailable" : st.until && st.until * 1000 < Date.now() ? "Your subscription has ended" : "Subscription check needed"}</h2>
+            <p className="muted small">{st.notice ?? st.reason}</p>
             {st.email && <p className="small">Signed in as <b>{st.email}</b>{st.plan ? ` · ${st.plan}` : ""}</p>}
             <button className="btn-primary" onClick={() => openUrl(st.buy_url).catch(() => {})}>
               Choose a plan

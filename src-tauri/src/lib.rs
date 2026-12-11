@@ -14,6 +14,7 @@ mod mobile;
 mod vphone;
 mod launch;
 mod license;
+mod machine_id;
 mod mcp_setup;
 mod process;
 mod profile;
@@ -1052,6 +1053,11 @@ async fn account_refresh() -> Result<license::AccountStatus, String> {
 }
 
 #[tauri::command]
+async fn account_resend_verification() -> Result<(), String> {
+    license::resend_verification().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 async fn account_veilo_proxies() -> Result<license::VeiloSync, String> {
     license::sync_veilo_proxies().await.map_err(|e| format!("{e:#}"))
 }
@@ -1235,6 +1241,7 @@ pub fn run() {
             account_status,
             account_login,
             account_refresh,
+            account_resend_verification,
             account_logout,
             account_veilo_proxies,
             account_premium_fingerprints,
