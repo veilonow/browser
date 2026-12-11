@@ -10,11 +10,30 @@ use std::path::{Path, PathBuf};
 
 /// Cookie-Editor by cgagnier — stable, well-known Web Store id. Default so a
 /// fresh install can edit cookies without the admin adding anything.
-pub const COOKIE_EDITOR_ID: &str = "fngmhnnpilhplaeedifhccceomclgfbg";
+pub const COOKIE_EDITOR_ID: &str = "hlkenndednhfkekhgcdicdfddnkalmdm";
 
 /// A 32-char Web Store id is all lowercase a–p (mpdecimal alphabet).
 pub fn valid_id(id: &str) -> bool {
     id.len() == 32 && id.bytes().all(|b| (b'a'..=b'p').contains(&b))
+}
+
+/// Pull the 32-char id out of whatever the user pasted: a bare id, an id with a
+/// trailing `?hl=en` query, or a full Chrome Web Store URL. Returns the first
+/// run of exactly 32 a–p chars, since that's what a real id looks like and the
+/// surrounding URL/query parts always contain other characters. None if absent.
+pub fn clean_id(raw: &str) -> Option<String> {
+    let mut run = String::new();
+    for ch in raw.chars().chain(std::iter::once(' ')) {
+        if ('a'..='p').contains(&ch) {
+            run.push(ch);
+        } else {
+            if run.len() == 32 {
+                return Some(run);
+            }
+            run.clear();
+        }
+    }
+    None
 }
 
 fn ext_root() -> Result<PathBuf> {
@@ -116,7 +135,8 @@ pub fn enabled_ids() -> Vec<String> {
         return vec![];
     }
     let mut seen = std::collections::HashSet::new();
-    s.extension_ids.into_iter().filter(|id| valid_id(id) && seen.insert(id.clone())).collect()
+    // clean_id tolerates a pasted store URL or ?query; dedupe the results.
+    s.extension_ids.iter().filter_map(|raw| clean_id(raw)).filter(|id| seen.insert(id.clone())).collect()
 }
 
 /// Already-unpacked dirs for the enabled extensions — for launch.rs (sync).
@@ -200,7 +220,19 @@ mod tests {
     fn valid_id_matches_web_store_ids_only() {
         assert!(valid_id(COOKIE_EDITOR_ID));
         assert!(!valid_id("too-short"));
-        assert!(!valid_id("fngmhnnpilhplaeedifhccceomclgfbZ")); // Z is out of a–p
+        assert!(!valid_id("hlkenndednhfkekhgcdicdfddnkalmdZ")); // Z is out of a–p
         assert!(!valid_id(&"a".repeat(31)));
+    }
+
+    #[test]
+    fn clean_id_recovers_the_id_from_url_and_query() {
+        // Bare id, id + ?hl=en query, and a full store URL all yield the id.
+        assert_eq!(clean_id(COOKIE_EDITOR_ID).as_deref(), Some(COOKIE_EDITOR_ID));
+        assert_eq!(clean_id("hlkenndednhfkekhgcdicdfddnkalmdm?hl=en").as_deref(), Some(COOKIE_EDITOR_ID));
+        assert_eq!(
+            clean_id("https://chromewebstore.google.com/detail/cookie-editor/hlkenndednhfkekhgcdicdfddnkalmdm?hl=en").as_deref(),
+            Some(COOKIE_EDITOR_ID),
+        );
+        assert_eq!(clean_id("not an extension id"), None);
     }
 }
