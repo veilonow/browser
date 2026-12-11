@@ -17,6 +17,8 @@ STUBS = {
     "chown": ":", "chcon": ":", "nsenter": 'echo "nsenter $*" >> "$LOG"',
     "pidof": 'case "$1" in zygote64) echo 700;; esac',
     "ps": "echo 701; echo 702",
+    "am": 'echo "am $*" >> "$LOG"',
+    "restorecon": 'echo "restorecon $*" >> "$LOG"',
     "settings": 'if [ "$1" = get ]; then cat "$PROXY"; else echo "$4" > "$PROXY"; echo "settings put $3 $4" >> "$LOG"; fi',
 }
 
@@ -64,13 +66,21 @@ def test_start_trusts_the_ca_redirects_traffic_and_stop_restores_the_phones_prox
     assert lines.index("iptables -t nat -A VEILO_INSPECT -d 10.0.2.2 -j RETURN") < lines.index(
         "iptables -t nat -A VEILO_INSPECT -p tcp --dport 443 -j DNAT --to-destination 10.0.2.2:40001")
     assert "iptables -A VEILO_INSPECT_Q -p udp --dport 443 -j REJECT" in lines, "QUIC falls back to TCP"
-    # Android 14+: the store is bind-mounted into zygote and its running apps.
-    assert sum("nsenter --mount=/proc/" in l and l.endswith(f"--bind {store.as_posix()} {store.parent.joinpath('apex').as_posix()}") for l in lines) == 3
+    # Android 14+: the store is overmounted into init (pid 1) and zygote so new apps see it.
+    apex = store.parent.joinpath("apex").as_posix()
+    binds = [l for l in lines if l.startswith("nsenter -t ") and l.endswith(f"--bind {store.as_posix()} {apex}")]
+    assert len(binds) == 2, binds
+    assert any(l.startswith("nsenter -t 1 -m ") for l in binds), "init namespace must be covered"
+    assert "am force-stop com.android.chrome" in lines, "Chrome must be restarted to re-read certs"
+    assert any(l.startswith("restorecon ") for l in lines), "policy must set the cert label"
     assert proxy.read_text().strip() == ":0", "proxy-aware apps must not bypass the redirect"
 
-    # Starting again (after Detach and a new attach) must not lose the original proxy.
+    # Starting again (after Detach and a new attach) succeeds without re-copying the cert, and the
+    # saved proxy from the first run is still the original, not the :0 we set.
     assert run("start", "c0ffee00.0", "40003", "40004").returncode == 0
-    assert "certificate already trusted" in run("start", "c0ffee00.0", "40003", "40004").stdout
+    second = run("start", "c0ffee00.0", "40003", "40004")
+    assert second.returncode == 0 and "VEILO_OK" in second.stdout
+    assert "10.0.2.2:41234" in (proxy.parent / "tmpd" / "veilo-proxy-before").read_text()
 
     log.write_text("")
     out = run("stop")

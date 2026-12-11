@@ -37,33 +37,35 @@ undo_rules() {
 
 install_ca() {
   name="$1"
-  # The tmpfs over $STORE is in this (root) namespace; the APEX binds are only in zygote's.
-  if [ -f "$STORE/$name" ]; then
-    echo "certificate already trusted"
-    return 0
+  if [ ! -f "$STORE/$name" ]; then
+    src=$STORE
+    [ -d "$APEX" ] && src=$APEX
+    tmp=$TMPD/veilo-ca-copy
+    rm -rf "$tmp" && mkdir -p "$tmp" || return 1
+    chmod 700 "$tmp"
+    cp "$src"/* "$tmp"/ 2>/dev/null
+    cp "$TMPD/$name" "$tmp"/ || return 1
+    mount -t tmpfs tmpfs "$STORE" || { echo "mount tmpfs on $STORE failed"; return 1; }
+    cp "$tmp"/* "$STORE"/ || return 1
+    chown root:root "$STORE"/*
+    chmod 644 "$STORE"/*
+    rm -rf "$tmp"
+    # Let the SELinux policy set the right label for this path; hard-coding it is what broke
+    # trust on Android 14/15. Fall back to the known labels only if restorecon is missing.
+    restorecon -RF "$STORE" 2>/dev/null       || chcon u:object_r:system_security_cacerts_file:s0 "$STORE"/* 2>/dev/null       || chcon u:object_r:system_file:s0 "$STORE"/* 2>/dev/null
+    [ -f "$STORE/$name" ] || { echo "certificate missing after install"; return 1; }
   fi
-  src=$STORE
-  [ -d $APEX ] && src=$APEX
-  tmp=$TMPD/veilo-ca-copy
-  rm -rf $tmp && mkdir -p $tmp || return 1
-  chmod 700 $tmp
-  cp $src/* $tmp/ || return 1
-  cp "$TMPD/$name" $tmp/ || return 1
-  mount -t tmpfs tmpfs $STORE || { echo "mount tmpfs on $STORE failed"; return 1; }
-  cp $tmp/* $STORE/ || return 1
-  chown root:root $STORE/*
-  chmod 644 $STORE/*
-  chcon u:object_r:system_file:s0 $STORE/*
-  rm -rf $tmp
-  if [ -d $APEX ]; then
-    for z in $(pidof zygote) $(pidof zygote64); do
-      nsenter --mount=/proc/$z/ns/mnt -- /bin/mount --bind $STORE $APEX
-      for p in $(ps -o PID= -P $z); do
-        nsenter --mount=/proc/$p/ns/mnt -- /bin/mount --bind $STORE $APEX 2>/dev/null
-      done
+  # Android 14+ reads CAs from the conscrypt APEX; overmount the store into init and zygote so
+  # every app forked afterwards sees it.
+  if [ -d "$APEX" ]; then
+    for pid in 1 $(pidof zygote) $(pidof zygote64); do
+      nsenter -t "$pid" -m -- mount --bind "$STORE" "$APEX" 2>/dev/null
     done
   fi
-  [ -f "$STORE/$name" ] || { echo "certificate missing after install"; return 1; }
+  # Chrome reads the store once at startup, so restart it to pick up the new certificate.
+  am force-stop com.android.chrome 2>/dev/null
+  am force-stop com.chrome.beta 2>/dev/null
+  am force-stop org.chromium.chrome 2>/dev/null
 }
 
 case "$1" in
