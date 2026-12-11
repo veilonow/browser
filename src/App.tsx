@@ -261,6 +261,7 @@ type Settings = {
   android_manager_runtime?: "windows_avd" | "redroid" | "fake" | string;
   android_manager_fake_runtime?: boolean;
   android_auto_create_default_instance?: boolean;
+  open_check_on_launch?: boolean;
 };
 type ApiInfo = {
   enabled: boolean;
@@ -5173,7 +5174,24 @@ function AccountView({ onOpenFingerprints }: { onOpenFingerprints: () => void })
       <Topbar crumbs={["System", "My account"]} search="" onSearch={() => {}} />
       <div className="page-title"><h1>My account</h1></div>
       <AccountCard onOpenFingerprints={onOpenFingerprints} />
+      <DeviceIdCard />
     </section>
+  );
+}
+
+function DeviceIdCard() {
+  const [id, setId] = useState("");
+  useEffect(() => { invoke<string>("device_id").then(setId).catch(() => {}); }, []);
+  const grouped = id ? (id.slice(0, 16).match(/.{1,4}/g)?.join(" · ").toUpperCase() ?? "") : "…";
+  return (
+    <div className="card" style={{ marginTop: 14 }}>
+      <h3>Device ID</h3>
+      <p className="muted small" style={{ marginBottom: 10 }}>
+        This computer is identified by its hardware. Free trials are bound to this device — one per machine — so reinstalling Windows or making a new account on the same computer won't unlock another trial.
+      </p>
+      <code className="device-id">{grouped}</code>
+      {id && <div style={{ marginTop: 10 }}><CopyField value={id} /></div>}
+    </div>
   );
 }
 
@@ -5404,6 +5422,7 @@ type RtUpdate = {
 function VersionPill() {
   const [info, setInfo] = useState<RtUpdate | null>(null);
   const [pct, setPct] = useState<number | null>(null);
+  const [checking, setChecking] = useState(false);
   useEffect(() => {
     invoke<RtUpdate>("launcher_update_check").then(setInfo).catch(() => {});
     const un = listen<{ received: number; total: number }>("update:progress", (e) => {
@@ -5413,8 +5432,23 @@ function VersionPill() {
     return () => { un.then((f) => f()); };
   }, []);
 
+  const recheck = async () => {
+    setChecking(true);
+    try {
+      const fresh = await invoke<RtUpdate>("launcher_update_check");
+      setInfo(fresh);
+      toast.ok(fresh.update_available ? `Update available: v${fresh.latest}` : "You're on the latest version.");
+    } catch (e) {
+      toast.err(String(e));
+    } finally {
+      setChecking(false);
+    }
+  };
+
   const click = async () => {
-    if (!info?.update_available) return;
+    if (pct !== null || checking) return;
+    // No update pending → act as a manual "check for updates" button.
+    if (!info?.update_available) { await recheck(); return; }
     if (!info.can_install) {
       if (info.release_url) openUrl(info.release_url).catch(() => {});
       return;
@@ -5440,12 +5474,12 @@ function VersionPill() {
       type="button"
       className={`version-pill ${info?.update_available ? "update-available" : ""}`}
       onClick={click}
-      disabled={!info?.update_available || busy}
+      disabled={busy || checking}
       title={
         info?.update_available
           ? `Version ${info.latest} is available — click to ${info.can_install ? "install it" : "open the download page"}.`
           : info
-          ? `Running ${info.current}`
+          ? `Running ${info.current} — click to check for updates`
           : "Checking for updates…"
       }
     >
@@ -5457,13 +5491,15 @@ function VersionPill() {
         <div className="version-pill-sub">
           {busy
             ? `Downloading update… ${pct}%`
+            : checking
+            ? "checking for updates…"
             : info === null
             ? "checking for updates…"
             : info.update_available
             ? `Update available → ${info.latest} · click to install`
             : info.latest
-            ? "up to date"
-            : "offline"}
+            ? "up to date · click to check"
+            : "offline · click to retry"}
         </div>
       </div>
     </button>
@@ -5502,7 +5538,7 @@ function TrashView() {
         <div className="card"><p className="small" style={{ margin: 0 }}>The Trash is empty. Deleted profiles land here and stay until you remove them, so you can always get one back.</p></div>
       ) : (
         <>
-          <p className="muted small" style={{ margin: "0 0 12px" }}>Deleted profiles stay here until you remove them. Restore one to put it back exactly as it was, or delete it permanently to free its disk space.</p>
+          <p className="muted small" style={{ margin: "0 0 12px" }}>Deleted profiles stay here until you remove them. Restore one to put it back exactly as it was, or delete it permanently to free its disk space. Profiles in the Trash still count toward your plan's profile limit — empty the Trash to free up slots.</p>
           <div className="trash-list">
             {rows.map((p) => (
               <div className="trash-row card" key={p.id}>
@@ -5537,6 +5573,7 @@ function SettingsView({ vibe, setVibe }: { vibe: Vibe; setVibe: (v: Vibe) => voi
     android_manager_runtime: HOST_OS === "Windows" ? "windows_avd" : "redroid",
     android_manager_fake_runtime: false,
     android_auto_create_default_instance: true,
+    open_check_on_launch: true,
   });
   const [api, setApi] = useState<ApiInfo | null>(null);
   const refreshApi = () => invoke<ApiInfo>("api_info").then(setApi).catch(() => {});
@@ -5592,6 +5629,19 @@ function SettingsView({ vibe, setVibe }: { vibe: Vibe; setVibe: (v: Vibe) => voi
             </button>
           ))}
         </div>
+      </div>
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <h3>Profile launch</h3>
+        <p className="muted small" style={{ marginBottom: 10 }}>When a profile opens, land it on the Veilo profile-check page so you can see at a glance that it looks clean — its IP, location, IP type and reputation, and whether anything leaks.</p>
+        <label className="row-inline">
+          <input
+            type="checkbox"
+            checked={s.open_check_on_launch ?? true}
+            onChange={(e) => setS({ ...s, open_check_on_launch: e.target.checked })}
+          />
+          <span className="lbl">Open the profile check when a profile launches</span>
+        </label>
       </div>
 
       <div className="card" style={{ marginBottom: 14 }}>

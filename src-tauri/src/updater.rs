@@ -208,9 +208,14 @@ fn run_installer_then_relaunch(msi: &std::path::Path) -> Result<()> {
     };
 
     let exe = std::env::current_exe()?;
+    // Wait for msiexec to finish, let the replaced files settle, then relaunch with
+    // retries — starting too early (while the exe is mid-replacement) was silently
+    // leaving the app closed after an update.
     let script = format!(
-        "while (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ Start-Sleep -Seconds 1 }}; Start-Process '{}'",
-        exe.display().to_string().replace('\'', "''")
+        "while (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{ Start-Sleep -Seconds 1 }}; \
+         Start-Sleep -Seconds 2; \
+         for ($i=0; $i -lt 15; $i++) {{ try {{ Start-Process -FilePath '{exe}'; break }} catch {{ Start-Sleep -Seconds 1 }} }}",
+        exe = exe.display().to_string().replace('\'', "''")
     );
     std::process::Command::new("powershell.exe")
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-Command", &script])

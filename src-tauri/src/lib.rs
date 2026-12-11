@@ -526,6 +526,13 @@ fn profile_empty_trash() -> Result<usize, String> {
     profile::empty_trash().map_err(|e| e.to_string())
 }
 
+/// The hardware-bound device id (a non-reversible salted hash) shown to the user.
+/// Same value the shop uses to bind free trials to one machine.
+#[tauri::command]
+fn device_id() -> String {
+    machine_id::collect().composite
+}
+
 #[tauri::command]
 fn profile_bind_proxy(profile_id: String, proxy_id: Option<String>) -> Result<(), String> {
     let mut p = profile::load_raw(&profile_id).map_err(|e| e.to_string())?;
@@ -1202,6 +1209,7 @@ pub fn run() {
             profile_restore,
             profile_delete_permanent,
             profile_empty_trash,
+            device_id,
             profile_bind_proxy,
             profile_clone,
             profile_import,

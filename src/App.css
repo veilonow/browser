@@ -2986,3 +2986,11 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .trash-info { min-width: 0; }
 .trash-name { font-size: 14px; font-weight: 600; color: var(--tx-1); }
 .trash-acts { display: flex; gap: 8px; flex: none; }
+
+/* Device ID (My account) */
+.device-id {
+  display: inline-block; font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 16px; font-weight: 600; letter-spacing: .04em;
+  color: var(--tx-1); background: var(--bg-2); border: 1px solid var(--bd-1);
+  border-radius: var(--radius); padding: 8px 14px;
+}

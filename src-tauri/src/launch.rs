@@ -123,6 +123,12 @@ pub async fn launch_profile(
         cmd.arg("--headless=new");
     }
 
+    // Land interactive profiles on the Veilo profile-check page (opt-out in Settings).
+    // Skipped for headless and automation (CDP) launches so it never disrupts scripts.
+    if !headless && !enable_cdp && settings::load().map(|s| s.open_check_on_launch).unwrap_or(true) {
+        cmd.arg("https://veilonow.io/check");
+    }
+
     cmd.stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(target_os = "windows")]
     {

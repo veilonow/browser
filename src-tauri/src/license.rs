@@ -139,11 +139,11 @@ pub fn current() -> Result<License> {
 /// Launch gate: a valid license and no more profiles than the plan allows.
 pub fn ensure_can_launch() -> Result<()> {
     let lic = current()?;
-    // list_all already leaves out temporary profiles.
-    let count = crate::profile::list_all()?.len();
+    // Counts Trash too, so trash-and-restore can't dodge the plan limit.
+    let count = crate::profile::count_for_limit()?;
     if count > lic.profiles as usize {
         bail!(
-            "Your {} plan allows {} profiles and you have {count}. Delete some profiles or upgrade at veilonow.io/browser.php",
+            "Your {} plan allows {} profiles and you have {count}, including the Trash. Permanently delete some (empty the Trash to free them) or upgrade at veilonow.io/browser.php",
             lic.plan,
             lic.profiles
         );

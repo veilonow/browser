@@ -288,6 +288,29 @@ pub fn list_trash() -> Result<Vec<ProfileMeta>> {
     Ok(out)
 }
 
+/// Count the profiles that count against the plan limit: every stored profile
+/// except temporary ones — Trash included, so the Trash can't be used as
+/// unlimited free storage (trash-and-restore to dodge the cap).
+pub fn count_for_limit() -> Result<usize> {
+    let dir = store::profiles_dir()?;
+    let mut n = 0;
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        if entry.path().extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(stored): std::result::Result<StoredProfile, _> =
+            serde_json::from_str(&fs::read_to_string(entry.path())?)
+        else {
+            continue;
+        };
+        if !stored.meta.temporary {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// Permanently delete every profile in the Trash; returns how many were removed.
 pub fn empty_trash() -> Result<usize> {
     let mut n = 0;
@@ -491,6 +514,35 @@ mod tests {
         assert_eq!(empty_trash().unwrap(), 1, "empty_trash removes the one trashed profile");
         assert!(load_raw(&id).is_err(), "emptying the trash wipes the file for good");
         assert!(list_trash().unwrap().is_empty(), "trash is empty afterwards");
+
+        std::env::remove_var("VEILO_QA_CONFIG_ROOT");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// Trashed profiles must still count against the plan limit, or the Trash
+    /// becomes unlimited free storage (delete-and-restore to dodge the cap).
+    #[test]
+    fn trashed_profiles_still_count_toward_the_limit() {
+        let _guard = crate::store::tests::ENV_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("veilo-limit-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::env::set_var("VEILO_QA_CONFIG_ROOT", &root);
+
+        let mut ids = Vec::new();
+        for n in 0..3 {
+            let mut sp = StoredProfile::default();
+            sp.config.insert("name".into(), json!(format!("P{n}")));
+            save_raw(&mut sp).unwrap();
+            ids.push(sp.meta.id.clone());
+        }
+        assert_eq!(count_for_limit().unwrap(), 3);
+
+        soft_delete(&ids[0]).unwrap();
+        assert_eq!(list_all().unwrap().len(), 2, "trash leaves the main list");
+        assert_eq!(count_for_limit().unwrap(), 3, "but the trashed one still counts against the limit");
+
+        empty_trash().unwrap();
+        assert_eq!(count_for_limit().unwrap(), 2, "only a permanent delete frees a slot");
 
         std::env::remove_var("VEILO_QA_CONFIG_ROOT");
         let _ = std::fs::remove_dir_all(&root);

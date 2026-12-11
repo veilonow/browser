@@ -44,6 +44,9 @@ pub struct Settings {
     pub android_manager_fake_runtime: bool,
     #[serde(default = "default_android_auto_create_default_instance")]
     pub android_auto_create_default_instance: bool,
+    /// Open the Veilo profile-check page when a profile launches.
+    #[serde(default = "default_open_check_on_launch")]
+    pub open_check_on_launch: bool,
 }
 
 fn default_theme() -> String {
@@ -74,6 +77,10 @@ fn default_android_manager_runtime() -> String {
         "redroid".into()
     }
 }
+fn default_open_check_on_launch() -> bool {
+    true
+}
+
 fn default_android_auto_create_default_instance() -> bool {
     true
 }
@@ -95,6 +102,7 @@ pub fn load() -> Result<Settings> {
             android_manager_runtime: default_android_manager_runtime(),
             android_manager_fake_runtime: false,
             android_auto_create_default_instance: default_android_auto_create_default_instance(),
+            open_check_on_launch: default_open_check_on_launch(),
         });
     }
     let body = fs::read_to_string(&path)?;
