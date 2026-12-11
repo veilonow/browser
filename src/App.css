@@ -3028,3 +3028,40 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .ie-preview-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 4px 0; font-size: 12.5px; }
 .ie-preview-row span { color: var(--tx-2); }
 .ie-preview-row b { color: var(--tx-1); font-weight: 600; text-align: right; }
+
+/* Veilo Proxies provider card + "My proxies" + inline location picker */
+.veilo-provider {
+  display: flex; align-items: flex-start; gap: 14px;
+  padding: 16px; margin-bottom: 14px;
+  background: var(--bg-2); border: 1px solid var(--bd-1);
+  border-radius: var(--radius-lg); position: relative; overflow: hidden;
+}
+.veilo-provider::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 3px; background: var(--grad);
+}
+.vp-ico {
+  flex: 0 0 auto; width: 42px; height: 42px; border-radius: 10px;
+  background: var(--grad); display: grid; place-items: center;
+  box-shadow: 0 6px 18px -8px var(--glow);
+}
+.vp-ico svg { width: 24px; height: 24px; }
+.vp-body { flex: 1 1 auto; min-width: 0; }
+.vp-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.vp-head h3 { margin: 0; font-size: 15px; font-weight: 700; color: var(--tx-1); }
+.vp-pill {
+  font-size: 11px; font-weight: 600; padding: 2px 9px; border-radius: 999px;
+  background: var(--accent-dim); color: var(--accent-hi);
+}
+.vp-body p.muted { margin: 4px 0 10px; }
+.vp-flags { display: flex; flex-wrap: wrap; gap: 6px; }
+.vp-flag {
+  font-size: 12px; padding: 3px 9px; border-radius: 7px;
+  background: var(--bg-1); border: 1px solid var(--bd-1); color: var(--tx-2);
+  white-space: nowrap;
+}
+.my-proxies-label {
+  font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--tx-3); margin: 0 0 8px 2px;
+}
+.veilo-loc { margin-top: 8px; }
+.veilo-loc select { width: 100%; }

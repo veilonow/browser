@@ -2325,27 +2325,19 @@ function InlineEditor({
 
           <label>
             <span className="lbl">Proxy</span>
-            <CSSelect
+            <ProxyPicker
+              proxies={proxies}
               value={f.proxy_id ?? ""}
-              onChange={(v) => u("proxy_id", v ? v : null)}
-              options={[
-                { value: "", label: "— direct connection —" },
-                ...proxies.map((px) => ({
-                  value: px.id,
-                  label: `${px.name || `${px.host}:${px.port}`} · ${px.country || px.kind}`,
-                })),
-              ]}
-            />
-            {!proxies.some((px) => (px.name || "").startsWith("Veilo")) && (
-              <button type="button" className="btn-link" onClick={async () => {
+              onChange={(v) => u("proxy_id", v)}
+              onSync={async () => {
                 try {
                   const r = await invoke<VeiloSync>("account_veilo_proxies");
                   onProxiesChanged();
                   if (r.total === 0) toast.info("This account has no Veilo proxy plan yet — buy one on veilonow.io");
                   else toast.ok(`Added ${r.added + r.updated} Veilo location${r.added + r.updated === 1 ? "" : "s"}`);
                 } catch (e) { toast.err(String(e)); }
-              }}>+ Get my Veilo proxies</button>
-            )}
+              }}
+            />
           </label>
         </div>
 
@@ -2585,6 +2577,58 @@ function CSSelect<T extends string | number>({
         document.body,
       )}
     </div>
+  );
+}
+
+// ---- Veilo proxy helpers (one provider, locations picked per profile) ----
+export const isVeiloProxy = (px: ProxyEntry) => (px.name || "").startsWith("Veilo");
+export const stripVeilo = (name: string) => name.replace(/^Veilo\s*·\s*/i, "");
+export const flagEmoji = (cc: string) => {
+  const c = (cc || "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c)) return "🌐";
+  return String.fromCodePoint(...[...c].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
+};
+
+/// Profile editor proxy control: Direct / Veilo Proxies / an external proxy.
+/// Choosing Veilo reveals an inline Location picker; the route still binds by id.
+function ProxyPicker({ proxies, value, onChange, onSync }: {
+  proxies: ProxyEntry[];
+  value: string;
+  onChange: (v: string | null) => void;
+  onSync: () => void;
+}) {
+  const veilo = proxies.filter(isVeiloProxy);
+  const external = proxies.filter((p) => !isVeiloProxy(p));
+  const curIsVeilo = !!value && veilo.some((p) => p.id === value);
+  const primary = !value ? "direct" : curIsVeilo ? "veilo" : value;
+
+  const primaryOpts = [
+    { value: "direct", label: "— Direct connection —" },
+    ...(veilo.length ? [{ value: "veilo", label: `Veilo Proxies · ${veilo.length} location${veilo.length === 1 ? "" : "s"}` }] : []),
+    ...external.map((px) => ({ value: px.id, label: `${px.name || `${px.host}:${px.port}`} · ${px.country || px.kind}` })),
+  ];
+  const onPrimary = (v: string) => {
+    if (v === "direct") onChange(null);
+    else if (v === "veilo") onChange((curIsVeilo ? value : veilo[0]?.id) ?? null);
+    else onChange(v);
+  };
+  const locValue = curIsVeilo ? value : (veilo[0]?.id ?? "");
+  const locOpts = veilo.map((px) => ({ value: px.id, label: `${flagEmoji(px.country)} ${stripVeilo(px.name)}` }));
+
+  return (
+    <>
+      <CSSelect value={primary} onChange={onPrimary} options={primaryOpts} />
+      {primary === "veilo" && veilo.length > 0 && (
+        <div className="veilo-loc">
+          <span className="lbl">Location</span>
+          <CSSelect value={locValue} onChange={(v) => onChange(v)} options={locOpts} />
+          <p className="ie-note">Each profile picks its own location — run one on US mobile and another on France at the same time.</p>
+        </div>
+      )}
+      {veilo.length === 0 && (
+        <button type="button" className="btn-link" onClick={onSync}>+ Get my Veilo proxies</button>
+      )}
+    </>
   );
 }
 
@@ -3756,13 +3800,16 @@ function ProxiesView() {
   const [testingAll, setTestingAll] = useState(false);
   const ctx = useContextMenu();
 
-  // Search filter: matches name / host / port / country tag / notes / username
-  // *and* the exit IP from the latest snapshot (so the user can find a proxy
-  // by "last seen exiting at X.X.X.X").  Whitespace-trimmed, case-insensitive.
+  // Veilo routes collapse into one provider card; the list below is external only.
+  const veilo = useMemo(() => proxies.filter(isVeiloProxy), [proxies]);
+  const external = useMemo(() => proxies.filter((p) => !isVeiloProxy(p)), [proxies]);
+
+  // Search filter over external proxies: name / host / port / country / notes /
+  // username *and* the latest snapshot's exit IP. Whitespace-trimmed, case-insensitive.
   const filteredProxies = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return proxies;
-    return proxies.filter((p) => {
+    if (!q) return external;
+    return external.filter((p) => {
       const ip = (snapshots[p.id]?.ip ?? "").toLowerCase();
       const city = (snapshots[p.id]?.city ?? "").toLowerCase();
       const isp = (snapshots[p.id]?.isp ?? "").toLowerCase();
@@ -3778,7 +3825,7 @@ function ProxiesView() {
         isp.includes(q)
       );
     });
-  }, [proxies, snapshots, search]);
+  }, [external, snapshots, search]);
 
   // Pagination over the filtered list.
   const PROXY_PAGE_SIZE = 20;
@@ -4034,6 +4081,28 @@ function ProxiesView() {
           <button className="btn-primary" onClick={() => setBulkOpen(true)}>+ New proxy</button>
         </div>
       </div>
+      {veilo.length > 0 && (
+        <div className="veilo-provider">
+          <span className="vp-ico" aria-hidden="true">
+            <svg viewBox="0 0 100 100" fill="none" stroke="#fff" strokeLinejoin="round"><path d="M50 16 80 46 50 86 20 46Z" strokeWidth="7"/><path d="M20 46H80" strokeWidth="4" strokeOpacity=".5"/></svg>
+          </span>
+          <div className="vp-body">
+            <div className="vp-head">
+              <h3>Veilo Proxies</h3>
+              <span className="vp-pill">Active · {veilo.length} location{veilo.length === 1 ? "" : "s"}</span>
+            </div>
+            <p className="muted small">Private VLESS Reality from your account. Pick the location on each profile — nothing to copy.</p>
+            <div className="vp-flags">
+              {veilo.slice(0, 10).map((px) => (
+                <span key={px.id} className="vp-flag">{flagEmoji(px.country)} {stripVeilo(px.name)}</span>
+              ))}
+              {veilo.length > 10 && <span className="vp-flag">+{veilo.length - 10} more</span>}
+            </div>
+          </div>
+          <button className="btn-ghost btn-sm" onClick={syncVeilo} title="Refresh locations from your account">Refresh</button>
+        </div>
+      )}
+      <div className="my-proxies-label">My proxies</div>
       <div className="rows">
         <div className="rows-head p-cols">
           <div>
@@ -4198,11 +4267,11 @@ function ProxiesView() {
             </div>
           );
         })}
-        {proxies.length === 0 && (
+        {external.length === 0 && (
           <div className="empty-rich">
             <div className="empty-shard"><IconWire /></div>
-            <h3>No proxies yet</h3>
-            <p>Add a SOCKS5/HTTP(S) endpoint so profiles can route through it.</p>
+            <h3>No proxies of your own yet</h3>
+            <p>{veilo.length > 0 ? "You have Veilo Proxies above — pick a location on each profile. Add your own SOCKS5/HTTP(S) endpoints here too." : "Add a SOCKS5/HTTP(S) endpoint so profiles can route through it."}</p>
             <div className="empty-cta">
               <button className="btn-primary" onClick={() => setBulkOpen(true)}>+ New proxy</button>
             </div>
@@ -4213,7 +4282,7 @@ function ProxiesView() {
         <div className="pager">
           <button className="btn-ghost btn-sm" disabled={proxyPage <= 1}
             onClick={() => setProxyPage((p) => Math.max(1, p - 1))}>‹ Prev</button>
-          <span className="pager-info">Page {proxyPage} of {proxyPageCount} · {proxies.length} proxies</span>
+          <span className="pager-info">Page {proxyPage} of {proxyPageCount} · {external.length} proxies</span>
           <button className="btn-ghost btn-sm" disabled={proxyPage >= proxyPageCount}
             onClick={() => setProxyPage((p) => Math.min(proxyPageCount, p + 1))}>Next ›</button>
         </div>
