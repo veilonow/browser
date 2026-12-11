@@ -1,5 +1,6 @@
-# Builds the Windows installer on every push to main. Running it by hand
-# (Actions > Build > Run workflow) publishes it as release v<app version>.
+# Builds the Windows installer on every push to main and publishes it as release
+# v<app version>. A push whose version is already released just skips publishing,
+# so only a version bump creates a new release.
 name: Build
 
 on:
@@ -76,7 +77,7 @@ jobs:
       # trying to replace its installer. Skip publishing in that case so re-runs stay green.
       - name: Skip if this version is already released
         id: exists
-        if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -92,7 +93,7 @@ jobs:
       # The action uploads into a draft before publishing, which immutable releases
       # require; a release published by hand first can never get its installer.
       - name: Publish release
-        if: (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')) && steps.exists.outputs.already == 'false'
+        if: steps.exists.outputs.already == 'false'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('v{0}', steps.version.outputs.v) }}
