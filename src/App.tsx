@@ -421,6 +421,8 @@ type ProfileForm = {
   /** Real engine version (major) the profile runs on; "" = newest. */
   engine_major: string;
   user_agent: string;
+  /** When true, force `user_agent` as the UA instead of the engine-generated one. */
+  ua_override: boolean;
   hardware_concurrency: number;
   device_memory: number;
   /// Sec-CH-UA-Platform-Version override; empty = use donor preset's value.
@@ -554,6 +556,7 @@ const defaultForm = (): ProfileForm => ({
   engine_major: "",
   user_agent:
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.0.0 Safari/537.36",
+  ua_override: false,
   hardware_concurrency: 8,
   device_memory: 16,
   // Empty = inherit donor; setGpu refreshes via enrich_picks_for_preset.
@@ -595,6 +598,7 @@ function fromStored(stored: any): ProfileForm {
   f.browser_brand = stored?.browser?.brand ?? "";
   f.engine_major = stored?.browser?.engine ?? "";
   f.user_agent = stored?.navigator?.user_agent ?? f.user_agent;
+  f.ua_override = stored?.navigator?.ua_override ?? false;
   f.hardware_concurrency = stored?.navigator?.hardware_concurrency ?? 8;
   f.device_memory = stored?.navigator?.device_memory ?? 16;
   f.timezone = stored?.timezone ?? AUTO_TZ;
@@ -664,6 +668,7 @@ function toStored(f: ProfileForm, lib: FingerprintEntry | null): any {
     accept_language: f.language === AUTO_LANG ? null : deriveAcceptLanguage(f.language),
     languages: f.language === AUTO_LANG ? null : deriveLanguagesArray(f.language),
     user_agent: f.user_agent,
+    ua_override: f.ua_override,
     hardware_concurrency: f.hardware_concurrency,
     device_memory: f.device_memory,
     // Empty → inherit donor; set → write to both navigator + client_hints.
@@ -2254,6 +2259,24 @@ function InlineEditor({
             </p>
           )}
 
+          {!onFirefox && (
+            <div className="ie-ua">
+              <label className="row-inline">
+                <input type="checkbox" checked={f.ua_override} onChange={(e) => u("ua_override", e.target.checked)} />
+                <span className="lbl">Custom User-Agent (advanced)</span>
+              </label>
+              {f.ua_override && (
+                <>
+                  <textarea className="ie-ua-input" rows={3} spellCheck={false} value={f.user_agent}
+                    onChange={(e) => u("user_agent", e.target.value)} />
+                  <p className="ie-note">
+                    Forces this exact User-Agent. Veilo keeps the Sec-CH-UA version in step with the Chrome version in your string — but make sure the platform and device match too. A mismatch (e.g. an Android UA on a Windows profile) is exactly what detection and your profile check flag. Leave this off to let the engine generate a coherent UA.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+
           <SelectField
             label="CPU cores"
             value={f.hardware_concurrency}
@@ -2328,7 +2351,9 @@ function InlineEditor({
           <p className="muted small" style={{ margin: "0 0 10px" }}>
             Each profile gets its own stable fingerprint (GPU, canvas, audio, fonts and
             User-Agent) generated from the device preset. WebRTC and all other traffic
-            stay inside the proxy; UDP that could leak your real IP is blocked.
+            stay inside the proxy; UDP that could leak your real IP is blocked. Networking is
+            fail-closed: if the proxy drops, the profile loses its connection rather than
+            falling back to your real IP.
           </p>
 
           <label>
@@ -4950,6 +4975,7 @@ function AccountGate({ children }: { children: ReactNode }) {
     <div className="account-gate">
       <div className="account-card">
         <ShardLogo />
+        <div className="gate-brand">Veil<span>o</span></div>
         {!st.signed_in ? (
           <form
             onSubmit={(e) => {
@@ -5349,62 +5375,29 @@ function FirstRunGate({ children }: { children: ReactNode }) {
   }
 
   return (
-    <div
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 1000,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        background: "var(--bg, #0b0b0e)",
-        color: "var(--fg, #e6e6e6)",
-      }}
-    >
-      <div style={{ width: 460, padding: "32px 36px", textAlign: "center" }}>
-        <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 8 }}>
-          Setting up Veilo Browser
-        </div>
-        <div className="muted small" style={{ marginBottom: 24 }}>
+    <div className="account-gate">
+      <div className="account-card">
+        <ShardLogo />
+        <div className="gate-brand">Veil<span>o</span></div>
+        <h2>Setting up Veilo Browser</h2>
+        <p className="muted small">
           Downloading the browser engine. Done once per install and after engine updates
           (~{prog?.total ? fmt(prog.total) : "190 MB"}).
-        </div>
+        </p>
 
         {prog && (
-          <>
-            <div className="muted small" style={{ marginBottom: 6, textAlign: "left" }}>
+          <div className="firstrun-prog">
+            <div className="muted small firstrun-prog-label">
               {prog.label} —{" "}
               {prog.phase === "download"
-                ? `${fmt(prog.received)} / ${fmt(prog.total)}  (${prog.percent}%)`
+                ? `${fmt(prog.received)} / ${fmt(prog.total)} (${prog.percent}%)`
                 : "extracting…"}
             </div>
-            <div
-              style={{
-                height: 8,
-                background: "var(--bg-muted, #1f1f24)",
-                borderRadius: 4,
-                overflow: "hidden",
-              }}
-            >
-              <div
-                style={{
-                  width: `${prog.percent}%`,
-                  height: "100%",
-                  background: "var(--accent, #4ade80)",
-                  transition: "width 0.1s linear",
-                }}
-              />
-            </div>
-          </>
-        )}
-        {!prog && !err && (
-          <div className="muted small">Connecting…</div>
-        )}
-        {err && (
-          <div style={{ color: "var(--err, #fb7185)", marginTop: 12, fontSize: 13 }}>
-            {err}
+            <div className="firstrun-track"><i style={{ width: `${prog.percent}%` }} /></div>
           </div>
         )}
+        {!prog && !err && <p className="muted small" style={{ marginTop: 14 }}>Connecting…</p>}
+        {err && <div className="account-err">{err}</div>}
       </div>
     </div>
   );

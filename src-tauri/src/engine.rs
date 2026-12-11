@@ -162,6 +162,16 @@ pub fn fingerprint_args(cfg: &Map<String, Value>, profile_id: &str) -> Vec<Strin
     let seed = seed_of(cfg, profile_id);
     let mut args = vec![format!("--fingerprint={seed}")];
 
+    // Advanced: a custom User-Agent override. When set, we keep Sec-CH-UA's major
+    // version in step with the UA string so the two don't contradict each other.
+    let custom_ua = (cfg
+        .get("navigator")
+        .and_then(|n| n.get("ua_override"))
+        .and_then(Value::as_bool)
+        == Some(true))
+    .then(|| str_at(cfg, &["navigator", "user_agent"]))
+    .flatten();
+
     if let Some(p) = platform_of(cfg) {
         args.push(format!("--fingerprint-platform={p}"));
     }
@@ -170,7 +180,10 @@ pub fn fingerprint_args(cfg: &Map<String, Value>, profile_id: &str) -> Vec<Strin
     }
     if let Some(b) = str_at(cfg, &["client_hints", "brand"]) {
         args.push(format!("--fingerprint-brand={b}"));
-        if let Some(v) = str_at(cfg, &["client_hints", "brand_version"]) {
+        let brand_version = custom_ua
+            .and_then(chrome_major)
+            .or_else(|| str_at(cfg, &["client_hints", "brand_version"]).map(str::to_owned));
+        if let Some(v) = brand_version {
             args.push(format!("--fingerprint-brand-version={v}"));
         }
     }
@@ -208,7 +221,17 @@ pub fn fingerprint_args(cfg: &Map<String, Value>, profile_id: &str) -> Vec<Strin
     if !disabled.is_empty() {
         args.push(format!("--disable-spoofing={}", disabled.join(",")));
     }
+    if let Some(ua) = custom_ua {
+        args.push(format!("--user-agent={ua}"));
+    }
     args
+}
+
+/// The Chrome major version in a UA string ("…Chrome/152.0.0.0…") -> "152".
+fn chrome_major(ua: &str) -> Option<String> {
+    let rest = ua.split("Chrome/").nth(1)?;
+    let major: String = rest.chars().take_while(char::is_ascii_digit).collect();
+    (!major.is_empty()).then_some(major)
 }
 
 #[cfg(test)]
@@ -227,6 +250,35 @@ mod tests {
 
     fn cfg(v: Value) -> Map<String, Value> {
         v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn ua_override_forces_the_string_and_keeps_client_hints_in_step() {
+        let c = cfg(json!({
+            "navigator": {
+                "ua_override": true,
+                "user_agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36"
+            },
+            "client_hints": { "brand": "Chrome", "brand_version": "148.0.0.0" },
+            "engine": { "seed": 1 }
+        }));
+        let args = fingerprint_args(&c, "p");
+        assert!(args.iter().any(|a| a == "--user-agent=Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Mobile Safari/537.36"));
+        // Sec-CH-UA major follows the UA (152), not the stale client_hints value (148).
+        assert!(args.iter().any(|a| a == "--fingerprint-brand-version=152"));
+        assert!(!args.iter().any(|a| a == "--fingerprint-brand-version=148.0.0.0"));
+    }
+
+    #[test]
+    fn ua_override_off_leaves_the_engine_to_generate_the_ua() {
+        let c = cfg(json!({
+            "navigator": { "user_agent": "custom but ignored" },
+            "client_hints": { "brand": "Chrome", "brand_version": "148.0.0.0" },
+            "engine": { "seed": 1 }
+        }));
+        let args = fingerprint_args(&c, "p");
+        assert!(!args.iter().any(|a| a.starts_with("--user-agent=")));
+        assert!(args.iter().any(|a| a == "--fingerprint-brand-version=148.0.0.0"));
     }
 
     #[test]

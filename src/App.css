@@ -2823,16 +2823,17 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .account-gate {
   position: fixed; inset: 0; z-index: 1001;
   display: flex; align-items: center; justify-content: center;
-  background:
-    radial-gradient(900px 520px at 50% 0%, var(--accent-dim), transparent 70%),
-    var(--bg-0);
+  background: var(--main-bg, var(--bg-0));
 }
 .account-card {
-  width: 400px; padding: 34px 32px 26px; text-align: center;
-  background: var(--bg-1); border: 1px solid var(--bd-2); border-radius: var(--radius-lg);
-  box-shadow: 0 24px 60px #0000002e, 0 0 0 1px var(--accent-dim);
+  width: 400px; padding: 38px 32px 28px; text-align: center;
+  background: var(--bg-1); border: 1px solid var(--card-bd, var(--bd-2)); border-radius: var(--radius-lg);
+  box-shadow: 0 30px 70px -20px #000000aa, 0 0 0 1px var(--accent-dim);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
 }
-.account-card .shard-logo { width: 52px; height: 52px; margin: 0 auto 14px; display: block; }
+.account-card .shard-logo { width: 60px; height: 60px; margin: 0 auto 12px; display: block; }
+.gate-brand { font-size: 26px; font-weight: 800; letter-spacing: -.03em; margin-bottom: 18px; color: var(--tx-1); }
+.gate-brand span { background: var(--grad); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }
 .account-card h2 { margin: 0 0 6px; font-size: 21px; font-weight: 650; color: var(--tx-1); }
 .account-card p { color: var(--tx-2); }
 .account-card .small { line-height: 1.5; }
@@ -2994,3 +2995,19 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   color: var(--tx-1); background: var(--bg-2); border: 1px solid var(--bd-1);
   border-radius: var(--radius); padding: 8px 14px;
 }
+
+/* Custom User-Agent field (profile editor) */
+.ie-ua { margin: 2px 0 4px; }
+.ie-ua-input {
+  width: 100%; margin-top: 8px; resize: vertical;
+  font-family: ui-monospace, Menlo, monospace; font-size: 12px; line-height: 1.5;
+  background: var(--bg-2); color: var(--tx-1);
+  border: 1px solid var(--bd-1); border-radius: var(--radius); padding: 8px 10px;
+}
+.ie-ua-input:focus { border-color: var(--accent); }
+
+/* First-run engine download (reuses .account-card) */
+.firstrun-prog { margin-top: 18px; }
+.firstrun-prog-label { margin-bottom: 7px; text-align: left; }
+.firstrun-track { height: 8px; background: var(--bg-3); border-radius: 99px; overflow: hidden; }
+.firstrun-track i { display: block; height: 100%; border-radius: 99px; background: var(--grad); transition: width .15s linear; }
