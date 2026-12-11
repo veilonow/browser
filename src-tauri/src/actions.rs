@@ -292,6 +292,7 @@ mod tests {
                 pinned: false,
                 folder: "team-a".into(),
                 total_runtime_ms: 0,
+                deleted_at: None,
             },
             user_data_dir: "C:\\data\\p1".into(),
             pid: running.then_some(4242),

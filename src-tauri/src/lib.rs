@@ -496,12 +496,34 @@ pub fn save_profile_core(
         pinned: stored.meta.pinned,
         folder: stored.meta.folder,
         total_runtime_ms: stored.meta.total_runtime_ms,
+        deleted_at: stored.meta.deleted_at,
     })
 }
 
 #[tauri::command]
 fn profile_delete(id: String) -> Result<(), String> {
+    // Soft-delete to the Trash so it can be restored; permanent wipe is a separate command.
+    profile::soft_delete(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn profile_list_trash() -> Result<Vec<profile::ProfileMeta>, String> {
+    profile::list_trash().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn profile_restore(id: String) -> Result<(), String> {
+    profile::restore(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn profile_delete_permanent(id: String) -> Result<(), String> {
     profile::delete(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn profile_empty_trash() -> Result<usize, String> {
+    profile::empty_trash().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1176,6 +1198,10 @@ pub fn run() {
             profile_get,
             profile_save,
             profile_delete,
+            profile_list_trash,
+            profile_restore,
+            profile_delete_permanent,
+            profile_empty_trash,
             profile_bind_proxy,
             profile_clone,
             profile_import,

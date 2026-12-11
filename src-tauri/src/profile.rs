@@ -19,6 +19,9 @@ pub struct ProfileMeta {
     /// current-session uptime when the profile is running.
     #[serde(default)]
     pub total_runtime_ms: u64,
+    /// Set (ISO-ish) when the profile is in the Trash; absent when live.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<String>,
 }
 
 /// On-disk `<profiles_dir>/<id>.json`: FingerprintConfig + `_meta` envelope.
@@ -60,6 +63,9 @@ pub struct StoredMeta {
     /// Hidden from listings; auto-deleted on close.
     #[serde(default, skip_serializing_if = "is_false")]
     pub temporary: bool,
+    /// Set (ISO-ish) when soft-deleted to Trash; kept until the Trash is emptied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deleted_at: Option<String>,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -87,8 +93,8 @@ pub fn list_all() -> Result<Vec<ProfileMeta>> {
         else {
             continue;
         };
-        // Hide ephemeral profiles.
-        if stored.meta.temporary {
+        // Hide ephemeral profiles and anything in the Trash.
+        if stored.meta.temporary || stored.meta.deleted_at.is_some() {
             continue;
         }
         // Backfill legacy profiles' created_at from file mtime, then persist.
@@ -128,6 +134,7 @@ pub fn list_all() -> Result<Vec<ProfileMeta>> {
             pinned: stored.meta.pinned,
             folder: stored.meta.folder,
             total_runtime_ms: stored.meta.total_runtime_ms,
+            deleted_at: None,
         });
     }
     // Pinned first, then newest-first by created_at; name fallback for same-second ties.
@@ -225,6 +232,73 @@ pub fn delete(id: &str) -> Result<()> {
     Ok(())
 }
 
+/// Move a profile to the Trash: hidden from the main list but fully recoverable.
+/// Keeps the profile file and its user-data-dir on disk until the Trash is emptied.
+pub fn soft_delete(id: &str) -> Result<()> {
+    let mut stored = load_raw(id)?;
+    stored.meta.deleted_at = Some(chrono_now_iso());
+    stored.meta.pinned = false;
+    let path = path_for(id)?;
+    fs::write(path, serde_json::to_string_pretty(&stored)?)?;
+    Ok(())
+}
+
+/// Bring a profile back from the Trash exactly as it was.
+pub fn restore(id: &str) -> Result<()> {
+    let mut stored = load_raw(id)?;
+    stored.meta.deleted_at = None;
+    let path = path_for(id)?;
+    fs::write(path, serde_json::to_string_pretty(&stored)?)?;
+    Ok(())
+}
+
+/// Profiles currently in the Trash, most-recently-deleted first.
+pub fn list_trash() -> Result<Vec<ProfileMeta>> {
+    let dir = store::profiles_dir()?;
+    let mut out = Vec::new();
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        if entry.path().extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(stored): std::result::Result<StoredProfile, _> =
+            serde_json::from_str(&fs::read_to_string(entry.path())?)
+        else {
+            continue;
+        };
+        if stored.meta.deleted_at.is_none() {
+            continue;
+        }
+        let name = stored.config.get("name").and_then(|v| v.as_str()).unwrap_or("(unnamed)").to_string();
+        let notes = stored.config.get("notes").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        out.push(ProfileMeta {
+            id: stored.meta.id,
+            name,
+            notes,
+            proxy_id: stored.meta.proxy_id,
+            last_launched_at: stored.meta.last_launched_at,
+            created_at: stored.meta.created_at,
+            pinned: false,
+            folder: stored.meta.folder,
+            total_runtime_ms: stored.meta.total_runtime_ms,
+            deleted_at: stored.meta.deleted_at,
+        });
+    }
+    out.sort_by(|a, b| b.deleted_at.cmp(&a.deleted_at));
+    Ok(out)
+}
+
+/// Permanently delete every profile in the Trash; returns how many were removed.
+pub fn empty_trash() -> Result<usize> {
+    let mut n = 0;
+    for p in list_trash()? {
+        if delete(&p.id).is_ok() {
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// Add `ms` to the persisted total_runtime_ms counter.  Called by the
 /// process Tracker when the engine exits — totals survive launcher restarts.
 pub fn add_runtime(id: &str, ms: u64) -> Result<()> {
@@ -281,6 +355,7 @@ pub fn clone_profile(id: &str) -> Result<ProfileMeta> {
         pinned: false,
         folder: src.meta.folder,
         total_runtime_ms: 0,
+        deleted_at: None,
     })
 }
 
@@ -380,4 +455,44 @@ fn chrono_now_iso() -> String {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     format!("@{s}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Drive one profile through the Trash lifecycle against a throwaway config root.
+    #[test]
+    fn trash_hides_restores_then_permanently_deletes() {
+        let _guard = crate::store::tests::ENV_LOCK.lock().unwrap();
+        let root = std::env::temp_dir().join(format!("veilo-trash-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::env::set_var("VEILO_QA_CONFIG_ROOT", &root);
+
+        let mut sp = StoredProfile::default();
+        sp.config.insert("name".into(), json!("Trash me"));
+        save_raw(&mut sp).unwrap();
+        let id = sp.meta.id.clone();
+        assert!(list_all().unwrap().iter().any(|p| p.id == id), "new profile should be listed");
+
+        soft_delete(&id).unwrap();
+        assert!(!list_all().unwrap().iter().any(|p| p.id == id), "trashed profile must leave the main list");
+        let trashed = list_trash().unwrap();
+        let t = trashed.iter().find(|p| p.id == id).expect("profile should be in the trash");
+        assert!(t.deleted_at.is_some(), "trashed profile carries a deleted_at");
+        assert!(load_raw(&id).is_ok(), "soft delete keeps the file on disk");
+
+        restore(&id).unwrap();
+        assert!(list_all().unwrap().iter().any(|p| p.id == id), "restore returns the profile to the main list");
+        assert!(!list_trash().unwrap().iter().any(|p| p.id == id), "restored profile leaves the trash");
+
+        soft_delete(&id).unwrap();
+        assert_eq!(empty_trash().unwrap(), 1, "empty_trash removes the one trashed profile");
+        assert!(load_raw(&id).is_err(), "emptying the trash wipes the file for good");
+        assert!(list_trash().unwrap().is_empty(), "trash is empty afterwards");
+
+        std::env::remove_var("VEILO_QA_CONFIG_ROOT");
+        let _ = std::fs::remove_dir_all(&root);
+    }
 }

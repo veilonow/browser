@@ -9,6 +9,7 @@ import { openPath, openUrl } from "@tauri-apps/plugin-opener";
 import { librarySections } from "./library-sections";
 import { randomPersonName } from "./profile-names";
 import { deleteGroupFromRegistry, renameGroupInRegistry } from "./browser-groups";
+import { VIBES, migrateVibe, type Vibe } from "./theme";
 import "./App.css";
 
 // Host OS of the launcher window (never spoofed) — drives default OS tab + titlebar.
@@ -206,6 +207,8 @@ type ProfileMeta = {
   /// the engine exits — for the currently-running session add `running[id]`
   /// (Date.now() - sessionStartTs) on top.
   total_runtime_ms: number;
+  /// Set only for profiles returned from the Trash listing.
+  deleted_at?: string | null;
 };
 type ProfileActionCommand = {
   action_id: string;
@@ -265,7 +268,7 @@ type ApiInfo = {
   base_url: string;
   token: string;
 };
-type Section = "browsers" | "android" | "iphone" | "traffic" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings";
+type Section = "browsers" | "android" | "iphone" | "traffic" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings" | "trash";
 type AndroidManagerStatus = { running: boolean; pid: number | null; base_url: string; config_path: string };
 type AndroidHostCheck = { name: string; ok: boolean; detail: string };
 type AndroidValidation = { ok: boolean; runtime?: string; checks: AndroidHostCheck[] };
@@ -709,7 +712,7 @@ function toStored(f: ProfileForm, lib: FingerprintEntry | null): any {
 
 // ---- app shell ----
 
-type Theme = "dark" | "light";
+const readVibe = (): Vibe => migrateVibe(localStorage.getItem("veilo-theme"));
 
 export default function App() {
   const [section, setSection] = useState<Section>("browsers");
@@ -722,13 +725,11 @@ export default function App() {
     window.addEventListener(ACCOUNT_CHANGED, load);
     return () => { window.clearInterval(t); window.removeEventListener(ACCOUNT_CHANGED, load); };
   }, []);
-  const [theme, setTheme] = useState<Theme>(
-    () => (localStorage.getItem("veilo-theme") as Theme) || "dark",
-  );
+  const [vibe, setVibe] = useState<Vibe>(readVibe);
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", theme);
-    localStorage.setItem("veilo-theme", theme);
-  }, [theme]);
+    document.documentElement.setAttribute("data-vibe", vibe);
+    localStorage.setItem("veilo-theme", vibe);
+  }, [vibe]);
   return (
     <>
       {/* Custom title bar; drag-region outside .app stays clickable above modals. */}
@@ -780,8 +781,8 @@ export default function App() {
             iphone={features.includes("iphone")}
             traffic={features.includes("traffic")}
             android={features.includes("android")}
-            theme={theme}
-            onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
+            vibe={vibe}
+            onOpenAppearance={() => setSection("settings")}
           />
           <main className="main">
             {section === "browsers" && <BrowsersView />}
@@ -792,7 +793,8 @@ export default function App() {
             {section === "fingerprints" && <FingerprintsView />}
             {section === "androidTemplates" && features.includes("android") && <AndroidTemplatesView onOpenAndroid={() => setSection("android")} />}
             {section === "account" && <AccountView onOpenFingerprints={() => setSection("fingerprints")} />}
-            {section === "settings" && <SettingsView />}
+            {section === "settings" && <SettingsView vibe={vibe} setVibe={setVibe} />}
+            {section === "trash" && <TrashView />}
           </main>
           <ToastHost />
           <EngineDownloadHost />
@@ -805,25 +807,26 @@ export default function App() {
 }
 
 function Sidebar({
-  section, onSelect, iphone, traffic, android, theme, onToggleTheme,
+  section, onSelect, iphone, traffic, android, vibe, onOpenAppearance,
 }: {
   section: Section;
   onSelect: (s: Section) => void;
   iphone: boolean;
   traffic: boolean;
   android: boolean;
-  theme: "dark" | "light";
-  onToggleTheme: () => void;
+  vibe: Vibe;
+  onOpenAppearance: () => void;
 }) {
+  const activeVibe = VIBES.find((v) => v.id === vibe) ?? VIBES[0];
   const sections: { label: string; items: { id: Section; label: string; svg: ReactNode }[] }[] = [
     {
       label: "Workspace",
       items: [
         { id: "browsers", label: "Browsers", svg: <IconShard /> },
         ...(android ? [{ id: "android" as Section, label: "Android", svg: <IconPhone /> }] : []),
-        ...(iphone ? [{ id: "iphone" as Section, label: "iPhone (beta)", svg: <IconPhone /> }] : []),
+        ...(iphone ? [{ id: "iphone" as Section, label: "iPhone", svg: <IconPhone /> }] : []),
         { id: "proxies", label: "Proxies", svg: <IconWire /> },
-        ...(traffic ? [{ id: "traffic" as Section, label: "Traffic (beta)", svg: <IconWire /> }] : []),
+        ...(traffic ? [{ id: "traffic" as Section, label: "Traffic", svg: <IconWire /> }] : []),
       ],
     },
     {
@@ -837,6 +840,7 @@ function Sidebar({
       label: "System",
       items: [
         { id: "account", label: "My account", svg: <IconUser /> },
+        { id: "trash", label: "Trash", svg: <IconTrash /> },
         { id: "settings", label: "App settings", svg: <IconCog /> },
       ],
     },
@@ -914,16 +918,15 @@ function Sidebar({
           </button>
         </div>
         <button
-          className="theme-toggle"
-          onClick={onToggleTheme}
-          title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+          className="theme-pick"
+          onClick={onOpenAppearance}
+          title="Change the app theme"
         >
-          <span className={`theme-seg ${theme === "light" ? "active" : ""}`}>
-            <IconSun /> Light
+          <span className="theme-pick-sw">
+            {activeVibe.colors.map((c) => <i key={c} style={{ background: c }} />)}
           </span>
-          <span className={`theme-seg ${theme === "dark" ? "active" : ""}`}>
-            <IconMoon /> Dark
-          </span>
+          <span className="theme-pick-name">{activeVibe.name}</span>
+          <IconChevron />
         </button>
         <VersionPill />
       </div>
@@ -938,14 +941,17 @@ function ShardLogo() {
     <svg width="22" height="22" viewBox="0 0 512 512" className="shard-logo">
       <defs>
         <linearGradient id="g1" x1="0" x2="1" y1="0" y2="1">
-          <stop offset="0%" stopColor="#8B7BFF" />
-          <stop offset="55%" stopColor="#5B47F5" />
-          <stop offset="100%" stopColor="#3A22C9" />
+          <stop offset="0%" stopColor="#7c5cff" />
+          <stop offset="55%" stopColor="#5b7bff" />
+          <stop offset="100%" stopColor="#22d3ee" />
         </linearGradient>
       </defs>
-      <rect width="512" height="512" rx="120" fill="url(#g1)" />
-      <path d="M368 142 C326 166 288 250 256 374" fill="none" stroke="#fff" strokeOpacity=".55" strokeWidth="56" strokeLinecap="round" />
-      <path d="M144 142 C186 166 224 250 256 374" fill="none" stroke="#fff" strokeWidth="56" strokeLinecap="round" />
+      <rect width="512" height="512" rx="118" fill="url(#g1)" />
+      <g fill="none" stroke="#fff" strokeLinejoin="round" strokeLinecap="round">
+        <path d="M256 96 L392 224 L256 424 L120 224 Z" strokeWidth="26" />
+        <path d="M120 224 H392" strokeWidth="15" strokeOpacity="0.5" />
+        <path d="M256 96 L198 224 L256 424 M256 96 L314 224 L256 424" strokeWidth="15" strokeOpacity="0.5" />
+      </g>
     </svg>
   );
 }
@@ -1002,17 +1008,14 @@ function CopyField({ value, secret }: { value: string; secret?: boolean }) {
     </div>
   );
 }
-const IconSun = () => (
-  <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
-    <circle cx="7" cy="7" r="2.6" stroke="currentColor" strokeWidth="1.3"/>
-    <path d="M7 .8V2M7 12v1.2M.8 7H2M12 7h1.2M2.6 2.6l.85.85M10.55 10.55l.85.85M2.6 11.4l.85-.85M10.55 3.45l.85-.85"
-          stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"/>
+const IconChevron = () => (
+  <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+    <path d="M5 2.5 9.5 7 5 11.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
   </svg>
 );
-const IconMoon = () => (
-  <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
-    <path d="M12 8.2A5 5 0 1 1 5.8 2 4 4 0 0 0 12 8.2z"
-          stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round"/>
+const IconTrash = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+    <path d="M2.5 3.5h9M5.5 3.5V2.5h3v1M3.5 3.5l.6 8h5.8l.6-8M6 6v4M8 6v4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
   </svg>
 );
 
@@ -1330,8 +1333,9 @@ function BrowsersView() {
   };
 
   const remove = async (id: string) => {
-    if ((await confirmModal({ title: "Delete profile", message: "Delete this profile? Its user-data dir is wiped too.", danger: true })) !== true) return;
+    if ((await confirmModal({ title: "Move to Trash", message: "Move this profile to the Trash? You can restore it later from the Trash, or delete it for good there." })) !== true) return;
     await invoke("profile_delete", { id });
+    toast.ok("Moved to Trash. Restore it any time from the Trash.");
     reload();
   };
 
@@ -1523,13 +1527,13 @@ function BrowsersView() {
   const bulkDelete = async () => {
     const ids = [...selected];
     if (ids.length === 0) return;
-    if ((await confirmModal({ title: "Delete profiles", message: `Delete ${ids.length} profile${ids.length === 1 ? "" : "s"}? This wipes their user-data dirs too.`, danger: true })) !== true) return;
+    if ((await confirmModal({ title: "Move to Trash", message: `Move ${ids.length} profile${ids.length === 1 ? "" : "s"} to the Trash? You can restore them from the Trash.` })) !== true) return;
     for (const id of ids) {
       try { await invoke("profile_delete", { id }); } catch (e) { toast.err(String(e)); }
     }
     setSelected(new Set());
     reload();
-    toast.ok(`Deleted ${ids.length}`);
+    toast.ok(`Moved ${ids.length} to Trash`);
   };
 
   /// Dump selected profile FingerprintConfigs as a JSON array to clipboard.
@@ -2226,7 +2230,7 @@ function InlineEditor({
                     const switched = (v === "Firefox") !== onFirefox;
                     setDraft({ ...f, browser_brand: v, engine_major: switched ? "" : f.engine_major });
                   }}
-                  options={brandOptions.map((b) => ({ value: b, label: b === "Firefox" ? "Firefox (beta)" : b }))}
+                  options={brandOptions.map((b) => ({ value: b, label: b }))}
                 />
               </label>
               <label>
@@ -2812,9 +2816,9 @@ function TrafficView() {
 
   return (
     <section className="page traffic-page">
-      <Topbar crumbs={["Workspace", "Traffic (beta)"]} search="" onSearch={() => {}} />
+      <Topbar crumbs={["Workspace", "Traffic"]} search="" onSearch={() => {}} />
       <div className="page-title">
-        <h1>Traffic <span className="beta-tag">beta</span></h1>
+        <h1>Traffic</h1>
         <div className="page-actions">
           <div className="traffic-profile">
             <CSSelect value={pid} onChange={(v) => setPid(v)} placeholder="Choose a profile or phone" options={[
@@ -3072,9 +3076,9 @@ function IphoneView() {
   ];
   return (
     <section className="page">
-      <Topbar crumbs={["Workspace", "iPhone (beta)"]} search="" onSearch={() => {}} />
+      <Topbar crumbs={["Workspace", "iPhone"]} search="" onSearch={() => {}} />
       <div className="page-title">
-        <h1>iPhone <span className="beta-tag">beta</span></h1>
+        <h1>iPhone</h1>
         <div className="page-actions">
           <button className="btn-ghost" onClick={() => refresh()} disabled={busy}>Refresh</button>
           {st.installed && <button className="btn-ghost" onClick={() => run("vphone-windows opened. Use “Make a phone folder…” there.", () => invoke("vphone_open_app"))} disabled={busy}>Make a new iPhone…</button>}
@@ -5466,7 +5470,60 @@ function VersionPill() {
   );
 }
 
-function SettingsView() {
+function TrashView() {
+  const [rows, setRows] = useState<ProfileMeta[]>([]);
+  const [busy, setBusy] = useState(false);
+  const reload = () => invoke<ProfileMeta[]>("profile_list_trash").then(setRows).catch((e) => toast.err(String(e)));
+  useEffect(() => { reload(); }, []);
+  const run = async (ok: string, fn: () => Promise<unknown>) => {
+    setBusy(true);
+    try { await fn(); toast.ok(ok); await reload(); } catch (e) { toast.err(String(e)); } finally { setBusy(false); }
+  };
+  const restore = (id: string) => run("Profile restored", () => invoke("profile_restore", { id }));
+  const deletePerm = async (p: ProfileMeta) => {
+    if ((await confirmModal({ title: "Delete permanently", message: `Permanently delete "${p.name}"? This wipes its user-data folder and can't be undone.`, danger: true })) !== true) return;
+    run("Deleted permanently", () => invoke("profile_delete_permanent", { id: p.id }));
+  };
+  const emptyAll = async () => {
+    if ((await confirmModal({ title: "Empty Trash", message: `Permanently delete all ${rows.length} profile${rows.length === 1 ? "" : "s"} in the Trash? This can't be undone.`, danger: true })) !== true) return;
+    run("Trash emptied", () => invoke("profile_empty_trash"));
+  };
+
+  return (
+    <section className="page">
+      <Topbar crumbs={["System", "Trash"]} search="" onSearch={() => {}} />
+      <div className="page-title">
+        <h1>Trash</h1>
+        <div className="page-actions">
+          <button className="btn-ghost danger" onClick={emptyAll} disabled={busy || rows.length === 0}>Empty Trash</button>
+        </div>
+      </div>
+      {rows.length === 0 ? (
+        <div className="card"><p className="small" style={{ margin: 0 }}>The Trash is empty. Deleted profiles land here and stay until you remove them, so you can always get one back.</p></div>
+      ) : (
+        <>
+          <p className="muted small" style={{ margin: "0 0 12px" }}>Deleted profiles stay here until you remove them. Restore one to put it back exactly as it was, or delete it permanently to free its disk space.</p>
+          <div className="trash-list">
+            {rows.map((p) => (
+              <div className="trash-row card" key={p.id}>
+                <div className="trash-info">
+                  <div className="trash-name">{p.name}</div>
+                  <div className="muted small">Deleted {p.deleted_at ? fmtTs(p.deleted_at) : ""}{p.folder ? ` · was in ${p.folder}` : ""}</div>
+                </div>
+                <div className="trash-acts">
+                  <button className="btn-ghost btn-sm" onClick={() => restore(p.id)} disabled={busy}>Restore</button>
+                  <button className="btn-ghost btn-sm danger" onClick={() => deletePerm(p)} disabled={busy}>Delete permanently</button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function SettingsView({ vibe, setVibe }: { vibe: Vibe; setVibe: (v: Vibe) => void }) {
   const [s, setS] = useState<Settings>({
     browser_path: null,
     theme: "dark",
@@ -5509,6 +5566,33 @@ function SettingsView() {
     <section className="page settings-page">
       <Topbar crumbs={["System", "App settings"]} search="" onSearch={() => {}} />
       <div className="page-title"><h1>App settings</h1></div>
+
+      <div className="card" style={{ marginBottom: 14 }}>
+        <h3>Appearance</h3>
+        <p className="muted small">Pick a theme for the app. It applies instantly and is remembered on this computer.</p>
+        <div className="appearance-grid">
+          {VIBES.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              className={`vibe-card ${vibe === v.id ? "active" : ""}`}
+              onClick={() => setVibe(v.id)}
+              aria-pressed={vibe === v.id}
+            >
+              <span className="vibe-preview" style={{ background: `linear-gradient(135deg, ${v.colors[0]}, ${v.colors[1]})` }}>
+                <span className="vibe-dots">
+                  {v.colors.map((c) => <i key={c} style={{ background: c }} />)}
+                </span>
+              </span>
+              <span className="vibe-meta">
+                <span className="vibe-name">{v.name}{v.light ? <span className="vibe-badge">light</span> : null}</span>
+                <span className="vibe-desc">{v.desc}</span>
+              </span>
+              {vibe === v.id && <span className="vibe-check" aria-hidden="true">✓</span>}
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="card" style={{ marginBottom: 14 }}>
         <h3>Proxy geo checker</h3>
