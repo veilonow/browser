@@ -2588,9 +2588,27 @@ export const flagEmoji = (cc: string) => {
   if (!/^[A-Z]{2}$/.test(c)) return "🌐";
   return String.fromCodePoint(...[...c].map((ch) => 0x1f1e6 + ch.charCodeAt(0) - 65));
 };
+export const countryName = (cc: string) => {
+  const c = (cc || "").trim().toUpperCase();
+  if (!/^[A-Z]{2}$/.test(c)) return cc || "Other";
+  try { return new Intl.DisplayNames(["en"], { type: "region" }).of(c) || c; } catch { return c; }
+};
+/// Veilo proxies grouped by country, country order preserved; same country can hold
+/// several routes (e.g. US rotating + US sticky), which become the per-profile Route menu.
+export const veiloByCountry = (veilo: ProxyEntry[]): { cc: string; entries: ProxyEntry[] }[] => {
+  const order: string[] = [];
+  const m = new Map<string, ProxyEntry[]>();
+  for (const p of veilo) {
+    const cc = (p.country || "").toUpperCase();
+    if (!m.has(cc)) { m.set(cc, []); order.push(cc); }
+    m.get(cc)!.push(p);
+  }
+  return order.map((cc) => ({ cc, entries: m.get(cc)! }));
+};
 
 /// Profile editor proxy control: Direct / Veilo Proxies / an external proxy.
-/// Choosing Veilo reveals an inline Location picker; the route still binds by id.
+/// Choosing Veilo reveals a Location (country) picker, then a Route picker when that
+/// country offers more than one route; the profile still binds to a single proxy id.
 function ProxyPicker({ proxies, value, onChange, onSync }: {
   proxies: ProxyEntry[];
   value: string;
@@ -2599,12 +2617,13 @@ function ProxyPicker({ proxies, value, onChange, onSync }: {
 }) {
   const veilo = proxies.filter(isVeiloProxy);
   const external = proxies.filter((p) => !isVeiloProxy(p));
+  const groups = veiloByCountry(veilo);
   const curIsVeilo = !!value && veilo.some((p) => p.id === value);
   const primary = !value ? "direct" : curIsVeilo ? "veilo" : value;
 
   const primaryOpts = [
     { value: "direct", label: "— Direct connection —" },
-    ...(veilo.length ? [{ value: "veilo", label: `Veilo Proxies · ${veilo.length} location${veilo.length === 1 ? "" : "s"}` }] : []),
+    ...(groups.length ? [{ value: "veilo", label: `Veilo Proxies · ${groups.length} location${groups.length === 1 ? "" : "s"}` }] : []),
     ...external.map((px) => ({ value: px.id, label: `${px.name || `${px.host}:${px.port}`} · ${px.country || px.kind}` })),
   ];
   const onPrimary = (v: string) => {
@@ -2612,17 +2631,30 @@ function ProxyPicker({ proxies, value, onChange, onSync }: {
     else if (v === "veilo") onChange((curIsVeilo ? value : veilo[0]?.id) ?? null);
     else onChange(v);
   };
-  const locValue = curIsVeilo ? value : (veilo[0]?.id ?? "");
-  const locOpts = veilo.map((px) => ({ value: px.id, label: `${flagEmoji(px.country)} ${stripVeilo(px.name)}` }));
+
+  const curEntry = veilo.find((p) => p.id === value) ?? veilo[0];
+  const curGroup = groups.find((g) => g.cc === (curEntry?.country || "").toUpperCase()) ?? groups[0];
+  const countryOpts = groups.map((g) => ({ value: g.cc, label: `${flagEmoji(g.cc)} ${countryName(g.cc)}` }));
+  const routeOpts = (curGroup?.entries ?? []).map((px) => ({ value: px.id, label: stripVeilo(px.name) }));
+  const onCountry = (cc: string) => {
+    const g = groups.find((x) => x.cc === cc);
+    if (g?.entries[0]) onChange(g.entries[0].id);
+  };
 
   return (
     <>
       <CSSelect value={primary} onChange={onPrimary} options={primaryOpts} />
-      {primary === "veilo" && veilo.length > 0 && (
+      {primary === "veilo" && groups.length > 0 && (
         <div className="veilo-loc">
           <span className="lbl">Location</span>
-          <CSSelect value={locValue} onChange={(v) => onChange(v)} options={locOpts} />
-          <p className="ie-note">Each profile picks its own location — run one on US mobile and another on France at the same time.</p>
+          <CSSelect value={curGroup?.cc ?? ""} onChange={onCountry} options={countryOpts} />
+          {routeOpts.length > 1 && (
+            <>
+              <span className="lbl" style={{ marginTop: 8 }}>Route</span>
+              <CSSelect value={curEntry?.id ?? ""} onChange={(v) => onChange(v)} options={routeOpts} />
+            </>
+          )}
+          <p className="ie-note">Each profile picks its own location and route — run one on US rotating and another on France at the same time.</p>
         </div>
       )}
       {veilo.length === 0 && (
@@ -3802,6 +3834,7 @@ function ProxiesView() {
 
   // Veilo routes collapse into one provider card; the list below is external only.
   const veilo = useMemo(() => proxies.filter(isVeiloProxy), [proxies]);
+  const veiloGroups = useMemo(() => veiloByCountry(veilo), [veilo]);
   const external = useMemo(() => proxies.filter((p) => !isVeiloProxy(p)), [proxies]);
 
   // Search filter over external proxies: name / host / port / country / notes /
@@ -4089,14 +4122,14 @@ function ProxiesView() {
           <div className="vp-body">
             <div className="vp-head">
               <h3>Veilo Proxies</h3>
-              <span className="vp-pill">Active · {veilo.length} location{veilo.length === 1 ? "" : "s"}</span>
+              <span className="vp-pill">Active · {veiloGroups.length} location{veiloGroups.length === 1 ? "" : "s"}</span>
             </div>
-            <p className="muted small">Private VLESS Reality from your account. Pick the location on each profile — nothing to copy.</p>
+            <p className="muted small">Private VLESS Reality from your account. Pick the location and route on each profile — nothing to copy.</p>
             <div className="vp-flags">
-              {veilo.slice(0, 10).map((px) => (
-                <span key={px.id} className="vp-flag">{flagEmoji(px.country)} {stripVeilo(px.name)}</span>
+              {veiloGroups.slice(0, 10).map((g) => (
+                <span key={g.cc} className="vp-flag">{flagEmoji(g.cc)} {countryName(g.cc)}{g.entries.length > 1 ? ` · ${g.entries.length} routes` : ""}</span>
               ))}
-              {veilo.length > 10 && <span className="vp-flag">+{veilo.length - 10} more</span>}
+              {veiloGroups.length > 10 && <span className="vp-flag">+{veiloGroups.length - 10} more</span>}
             </div>
           </div>
           <button className="btn-ghost btn-sm" onClick={syncVeilo} title="Refresh locations from your account">Refresh</button>
