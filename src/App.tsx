@@ -2167,6 +2167,15 @@ function InlineEditor({
     });
   };
 
+  // One-click coherent device: a random preset of the current OS. setGpu snaps
+  // the GPU, UA, CPU, memory and platform version together, so they always match.
+  const smartSelect = () => {
+    const pool = gpusForOs.length > 0 ? gpusForOs : fingerprints;
+    if (pool.length === 0) return;
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    if (pick) setGpu(pick.id);
+  };
+
   // Snap unknown / empty gpu_preset_id to a random GPU of the active OS.
   useEffect(() => {
     if (fingerprints.length === 0) return;
@@ -2217,7 +2226,13 @@ function InlineEditor({
           </label>
 
           <label>
-            <span className="lbl">Device preset</span>
+            <span className="lbl lbl-row">
+              <span>Device preset</span>
+              <button type="button" className="smart-select" onClick={smartSelect}
+                title="Pick a random real device — GPU, screen, CPU, memory and User-Agent all matching">
+                ⚡ Smart select
+              </button>
+            </span>
             <CSSelect
               value={f.gpu_preset_id}
               onChange={(v) => setGpu(v)}
@@ -2355,6 +2370,27 @@ function InlineEditor({
             fail-closed: if the proxy drops, the profile loses its connection rather than
             falling back to your real IP.
           </p>
+
+          {(() => {
+            const prBrand = f.browser_brand && f.browser_brand !== "Firefox" ? f.browser_brand : (onFirefox ? "Firefox" : "Chrome");
+            const prVersion = f.engine_major || engines[0]?.major || "";
+            const prProxy = f.proxy_id ? proxies.find((p) => p.id === f.proxy_id) : null;
+            const prRow = (k: string, v: string) => (
+              <div className="ie-preview-row"><span>{k}</span><b>{v}</b></div>
+            );
+            return (
+              <div className="ie-preview">
+                <div className="ie-preview-title">What sites will see</div>
+                {prRow("Browser", `${prBrand}${prVersion ? ` ${prVersion}` : ""}`)}
+                {prRow("Operating system", osFilter)}
+                {currentFp && prRow("Device", currentFp.label)}
+                {prRow("CPU / memory", `${f.hardware_concurrency} cores · ${f.device_memory} GB`)}
+                {prRow("Time zone", f.timezone === AUTO_TZ ? "Auto — matches proxy" : f.timezone)}
+                {prRow("Language", f.language === AUTO_LANG ? "Auto — matches proxy" : f.language)}
+                {prRow("Connection", prProxy ? `${prProxy.country || prProxy.kind} · ${prProxy.name || `${prProxy.host}:${prProxy.port}`}` : "Direct — your real IP")}
+              </div>
+            );
+          })()}
 
           <label>
             <span className="lbl">Notes</span>
