@@ -273,7 +273,7 @@ type ApiInfo = {
   base_url: string;
   token: string;
 };
-type Section = "browsers" | "android" | "iphone" | "traffic" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings" | "trash";
+type Section = "browsers" | "android" | "iphone" | "traffic" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings" | "extensions" | "warmup" | "trash";
 type AndroidManagerStatus = { running: boolean; pid: number | null; base_url: string; config_path: string };
 type AndroidHostCheck = { name: string; ok: boolean; detail: string };
 type AndroidValidation = { ok: boolean; runtime?: string; checks: AndroidHostCheck[] };
@@ -792,7 +792,7 @@ export default function App() {
             traffic={features.includes("traffic")}
             android={features.includes("android")}
             vibe={vibe}
-            onOpenAppearance={() => setSection("settings")}
+            setVibe={setVibe}
           />
           <main className="main">
             {section === "browsers" && <BrowsersView />}
@@ -803,7 +803,9 @@ export default function App() {
             {section === "fingerprints" && <FingerprintsView />}
             {section === "androidTemplates" && features.includes("android") && <AndroidTemplatesView onOpenAndroid={() => setSection("android")} />}
             {section === "account" && <AccountView onOpenFingerprints={() => setSection("fingerprints")} />}
-            {section === "settings" && <SettingsView vibe={vibe} setVibe={setVibe} />}
+            {section === "settings" && <SettingsView />}
+            {section === "extensions" && <ExtensionsView />}
+            {section === "warmup" && <WarmupView />}
             {section === "trash" && <TrashView />}
           </main>
           <ToastHost />
@@ -817,7 +819,7 @@ export default function App() {
 }
 
 function Sidebar({
-  section, onSelect, iphone, traffic, android, vibe, onOpenAppearance,
+  section, onSelect, iphone, traffic, android, vibe, setVibe,
 }: {
   section: Section;
   onSelect: (s: Section) => void;
@@ -825,9 +827,8 @@ function Sidebar({
   traffic: boolean;
   android: boolean;
   vibe: Vibe;
-  onOpenAppearance: () => void;
+  setVibe: (v: Vibe) => void;
 }) {
-  const activeVibe = VIBES.find((v) => v.id === vibe) ?? VIBES[0];
   const sections: { label: string; items: { id: Section; label: string; svg: ReactNode }[] }[] = [
     {
       label: "Workspace",
@@ -852,6 +853,8 @@ function Sidebar({
         { id: "account", label: "My account", svg: <IconUser /> },
         { id: "trash", label: "Trash", svg: <IconTrash /> },
         { id: "settings", label: "App settings", svg: <IconCog /> },
+        { id: "extensions", label: "Extensions", svg: <IconPuzzle /> },
+        { id: "warmup", label: "Warm-up", svg: <IconFlame /> },
       ],
     },
   ];
@@ -927,17 +930,19 @@ function Sidebar({
             <Icon.Info /> Documentation
           </button>
         </div>
-        <button
-          className="theme-pick"
-          onClick={onOpenAppearance}
-          title="Change the app theme"
-        >
-          <span className="theme-pick-sw">
-            {activeVibe.colors.map((c) => <i key={c} style={{ background: c }} />)}
-          </span>
-          <span className="theme-pick-name">{activeVibe.name}</span>
-          <IconChevron />
-        </button>
+        <div className="vibe-dots-row" role="group" aria-label="App theme">
+          {VIBES.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              className={`vibe-dot ${vibe === v.id ? "active" : ""}`}
+              style={{ background: `linear-gradient(135deg, ${v.colors[0]}, ${v.colors[1]})` }}
+              onClick={() => setVibe(v.id)}
+              aria-pressed={vibe === v.id}
+              title={v.name}
+            />
+          ))}
+        </div>
         <VersionPill />
       </div>
     </aside>
@@ -1018,14 +1023,19 @@ function CopyField({ value, secret }: { value: string; secret?: boolean }) {
     </div>
   );
 }
-const IconChevron = () => (
-  <svg width="13" height="13" viewBox="0 0 14 14" fill="none" aria-hidden="true">
-    <path d="M5 2.5 9.5 7 5 11.5" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"/>
-  </svg>
-);
 const IconTrash = () => (
   <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
     <path d="M2.5 3.5h9M5.5 3.5V2.5h3v1M3.5 3.5l.6 8h5.8l.6-8M6 6v4M8 6v4" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>
+);
+const IconPuzzle = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+    <path d="M5.3 2.1a1 1 0 0 1 1.9 0c.1.5.6.7 1 .5l.9-.3 1 2.4-.8.4c-.4.2-.4.8 0 1l.8.4-1 2.4-.9-.3c-.4-.2-.9 0-1 .5a1 1 0 0 1-1.9 0c-.1-.5-.6-.7-1-.5l-.9.3-1-2.4.8-.4c.4-.2.4-.8 0-1l-.8-.4 1-2.4.9.3c.4.2.9 0 1-.5Z" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round"/>
+  </svg>
+);
+const IconFlame = () => (
+  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+    <path d="M7 1.5c.4 2-1 2.8-1.9 3.9C4 6.8 3.5 8 3.5 9a3.5 3.5 0 0 0 7 0c0-1.2-.6-2.3-1.4-3.1.1.9-.4 1.5-1 1.6.4-1.3-.2-2.8-1.1-6Z" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round"/>
   </svg>
 );
 
@@ -5602,7 +5612,82 @@ function TrashView() {
   );
 }
 
-function SettingsView({ vibe, setVibe }: { vibe: Vibe; setVibe: (v: Vibe) => void }) {
+function ExtensionsView() {
+  const [s, setS] = useState<Settings | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { invoke<Settings>("settings_get").then(setS); }, []);
+  const saveAndInstall = async () => {
+    if (!s) return;
+    setBusy(true);
+    try {
+      await invoke("settings_save", { value: s });
+      const r = await invoke<{ installed: string[]; failed: [string, string][] }>("extensions_install");
+      if (r.failed.length) toast.err(`${r.installed.length} ready, ${r.failed.length} failed (${r.failed.map((f) => f[0]).join(", ")})`);
+      else toast.ok(`Extensions ready (${r.installed.length}).`);
+    } catch (e) { toast.err(String(e)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <section className="page settings-page">
+      <Topbar crumbs={["System", "Extensions"]} search="" onSearch={() => {}} />
+      <div className="page-title"><h1>Extensions</h1></div>
+      {s && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <p className="muted small" style={{ marginBottom: 10 }}>Load curated Chrome extensions into every Chromium profile. Cookie-Editor is included so you can view and edit each profile's cookies. Add more by their Chrome Web Store ID — the 32-letter code in the store URL; pasting the whole link works too — one per line.</p>
+          <label className="row-inline">
+            <input type="checkbox" checked={s.extensions_enabled ?? true}
+              onChange={(e) => setS({ ...s, extensions_enabled: e.target.checked })} />
+            <span className="lbl">Load extensions into profiles</span>
+          </label>
+          <label style={{ marginTop: 10, display: "block" }}>
+            <span className="lbl">Web Store extension IDs (one per line)</span>
+            <textarea className="mono" rows={4} spellCheck={false}
+              value={(s.extension_ids ?? []).join("\n")}
+              onChange={(e) => setS({ ...s, extension_ids: e.target.value.split(/\s+/).map((x) => x.trim()).filter(Boolean) })} />
+          </label>
+          <button className="btn-ghost btn-sm" style={{ marginTop: 10 }} disabled={busy} onClick={saveAndInstall}>
+            {busy ? "Installing…" : "Save & install extensions"}
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function WarmupView() {
+  const [s, setS] = useState<Settings | null>(null);
+  useEffect(() => { invoke<Settings>("settings_get").then(setS); }, []);
+  const save = async () => {
+    if (!s) return;
+    try { await invoke("settings_save", { value: s }); toast.ok("Warm-up settings saved"); }
+    catch (e) { toast.err(String(e)); }
+  };
+  return (
+    <section className="page settings-page">
+      <Topbar crumbs={["System", "Warm-up"]} search="" onSearch={() => {}} />
+      <div className="page-title"><h1>Profile warm-up</h1></div>
+      {s && (
+        <div className="card" style={{ marginBottom: 14 }}>
+          <p className="muted small" style={{ marginBottom: 10 }}>Right-click a profile and choose <strong>Warm up</strong> to run a quick headless session through everyday sites, so the profile carries real history and cookies before you use it. Leave the sites box empty to use the built-in list.</p>
+          <label>
+            <span className="lbl">Seconds on each page</span>
+            <input type="number" min={2} max={30} value={s.warmup_dwell_secs || 6}
+              onChange={(e) => setS({ ...s, warmup_dwell_secs: Number(e.target.value) || 6 })} />
+          </label>
+          <label style={{ marginTop: 10, display: "block" }}>
+            <span className="lbl">Sites (one per line, optional)</span>
+            <textarea className="mono" rows={5} spellCheck={false}
+              value={(s.warmup_sites ?? []).join("\n")}
+              onChange={(e) => setS({ ...s, warmup_sites: e.target.value.split(/\s+/).map((x) => x.trim()).filter(Boolean) })} />
+          </label>
+          <button className="btn-ghost btn-sm" style={{ marginTop: 10 }} onClick={save}>Save</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SettingsView() {
   const [s, setS] = useState<Settings>({
     browser_path: null,
     theme: "dark",
@@ -5642,49 +5727,10 @@ function SettingsView({ vibe, setVibe }: { vibe: Vibe; setVibe: (v: Vibe) => voi
     try { await invoke("settings_save", { value: s }); toast.ok("Settings saved"); }
     catch (e) { toast.err(String(e)); }
   };
-  const [extBusy, setExtBusy] = useState(false);
-  // Persist the IDs, then fetch+unpack any that aren't cached yet.
-  const saveAndInstallExts = async () => {
-    setExtBusy(true);
-    try {
-      await invoke("settings_save", { value: s });
-      const r = await invoke<{ installed: string[]; failed: [string, string][] }>("extensions_install");
-      if (r.failed.length) toast.err(`${r.installed.length} ready, ${r.failed.length} failed (${r.failed.map((f) => f[0]).join(", ")})`);
-      else toast.ok(`Extensions ready (${r.installed.length}).`);
-    } catch (e) { toast.err(String(e)); }
-    finally { setExtBusy(false); }
-  };
   return (
     <section className="page settings-page">
       <Topbar crumbs={["System", "App settings"]} search="" onSearch={() => {}} />
       <div className="page-title"><h1>App settings</h1></div>
-
-      <div className="card" style={{ marginBottom: 14 }}>
-        <h3>Appearance</h3>
-        <p className="muted small">Pick a theme for the app. It applies instantly and is remembered on this computer.</p>
-        <div className="appearance-grid">
-          {VIBES.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              className={`vibe-card ${vibe === v.id ? "active" : ""}`}
-              onClick={() => setVibe(v.id)}
-              aria-pressed={vibe === v.id}
-            >
-              <span className="vibe-preview" style={{ background: `linear-gradient(135deg, ${v.colors[0]}, ${v.colors[1]})` }}>
-                <span className="vibe-dots">
-                  {v.colors.map((c) => <i key={c} style={{ background: c }} />)}
-                </span>
-              </span>
-              <span className="vibe-meta">
-                <span className="vibe-name">{v.name}{v.light ? <span className="vibe-badge">light</span> : null}</span>
-                <span className="vibe-desc">{v.desc}</span>
-              </span>
-              {vibe === v.id && <span className="vibe-check" aria-hidden="true">✓</span>}
-            </button>
-          ))}
-        </div>
-      </div>
 
       <div className="card" style={{ marginBottom: 14 }}>
         <h3>Profile launch</h3>
@@ -5696,57 +5742,6 @@ function SettingsView({ vibe, setVibe }: { vibe: Vibe; setVibe: (v: Vibe) => voi
             onChange={(e) => setS({ ...s, open_check_on_launch: e.target.checked })}
           />
           <span className="lbl">Open the profile check when a profile launches</span>
-        </label>
-      </div>
-
-      <div className="card" style={{ marginBottom: 14 }}>
-        <h3>Extensions</h3>
-        <p className="muted small" style={{ marginBottom: 10 }}>Load curated Chrome extensions into every Chromium profile. Cookie-Editor is included so you can view and edit each profile's cookies. Add more by their Chrome Web Store ID — the 32-letter code in the store URL — one per line.</p>
-        <label className="row-inline">
-          <input
-            type="checkbox"
-            checked={s.extensions_enabled ?? true}
-            onChange={(e) => setS({ ...s, extensions_enabled: e.target.checked })}
-          />
-          <span className="lbl">Load extensions into profiles</span>
-        </label>
-        <label style={{ marginTop: 10, display: "block" }}>
-          <span className="lbl">Web Store extension IDs (one per line)</span>
-          <textarea
-            className="mono"
-            rows={3}
-            spellCheck={false}
-            value={(s.extension_ids ?? []).join("\n")}
-            onChange={(e) => setS({ ...s, extension_ids: e.target.value.split(/\s+/).map((x) => x.trim()).filter(Boolean) })}
-          />
-        </label>
-        <button className="btn-ghost btn-sm" style={{ marginTop: 10 }} disabled={extBusy} onClick={saveAndInstallExts}>
-          {extBusy ? "Installing…" : "Save & install extensions"}
-        </button>
-      </div>
-
-      <div className="card" style={{ marginBottom: 14 }}>
-        <h3>Profile warm-up</h3>
-        <p className="muted small" style={{ marginBottom: 10 }}>Right-click a profile and choose <strong>Warm up</strong> to run a quick headless session through everyday sites, so the profile carries real history and cookies before you use it. Leave the sites box empty to use the built-in list.</p>
-        <label>
-          <span className="lbl">Seconds on each page</span>
-          <input
-            type="number"
-            min={2}
-            max={30}
-            value={s.warmup_dwell_secs || 6}
-            onChange={(e) => setS({ ...s, warmup_dwell_secs: Number(e.target.value) || 6 })}
-          />
-        </label>
-        <label style={{ marginTop: 10, display: "block" }}>
-          <span className="lbl">Sites (one per line, optional)</span>
-          <textarea
-            className="mono"
-            rows={3}
-            spellCheck={false}
-            value={(s.warmup_sites ?? []).join("\n")}
-            onChange={(e) => setS({ ...s, warmup_sites: e.target.value.split(/\s+/).map((x) => x.trim()).filter(Boolean) })}
-          />
         </label>
       </div>
 

@@ -162,29 +162,29 @@
   100% { background-position: 100% 60%; }
 }
 
-/* ---- Sunset Warmth: warm dark, coral -> violet ---- */
-:root[data-vibe="sunset"] {
-  --bg-0: #0f0b0a;
-  --bg-1: #17110f;
-  --bg-2: #1e1613;
-  --bg-3: #261b17;
-  --pop-bg: #1e1613;
-  --bg-hover: #241a16;
-  --bd-1: #352722;
-  --bd-2: #45322b;
-  --bd-3: #55403a;
-  --tx-1: #fdf1ec;
-  --tx-2: #c3a99f;
-  --tx-3: #8c7267;
-  --tx-4: #6b5349;
+/* ---- Deep Ocean: cool dark blue, blue -> cyan ---- */
+:root[data-vibe="ocean"] {
+  --bg-0: #080c16;
+  --bg-1: #0e1626;
+  --bg-2: #15203a;
+  --bg-3: #1c2a48;
+  --pop-bg: #15203a;
+  --bg-hover: #1a2744;
+  --bd-1: #233350;
+  --bd-2: #2e425f;
+  --bd-3: #3c5478;
+  --tx-1: #eef3fb;
+  --tx-2: #a6b6d0;
+  --tx-3: #74869f;
+  --tx-4: #4f5f78;
 
-  --accent: #ff6b6b;
-  --accent-hi: #ff8a8a;
-  --accent-dim: rgba(255, 107, 107, .16);
-  --accent-2: #ffa94d;
-  --accent-3: #ff4d9d;
-  --grad: linear-gradient(135deg, #ff8a5c 0%, #ff4d9d 60%, #b06bff 100%);
-  --glow: #ff6b6b80;
+  --accent: #3b82f6;
+  --accent-hi: #60a5fa;
+  --accent-dim: rgba(59, 130, 246, .2);
+  --accent-2: #22d3ee;
+  --accent-3: #38bdf8;
+  --grad: linear-gradient(135deg, #3b82f6 0%, #22d3ee 100%);
+  --glow: #3b82f6aa;
   --on-accent: #fff;
 
   --ok: #34d399;
@@ -192,8 +192,8 @@
   --err: #fb7185;
 
   --main-bg:
-    radial-gradient(640px 340px at 100% -6%, #ff6b6b2b, transparent 56%),
-    radial-gradient(560px 340px at -6% 104%, #ffa94d1f, transparent 56%),
+    radial-gradient(640px 340px at 100% -6%, #3b82f626, transparent 56%),
+    radial-gradient(560px 340px at -6% 104%, #22d3ee16, transparent 56%),
     var(--bg-0);
   color-scheme: dark;
 }
@@ -414,23 +414,16 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
    the user pill.  The active half gets the accent fill; clicking
    anywhere on the control toggles to the other theme. */
 /* Sidebar theme shortcut: shows the current theme, opens Settings → Appearance. */
-.theme-pick {
-  display: flex; align-items: center; gap: 8px;
-  width: 100%;
-  background: var(--bg-2);
-  border: 1px solid var(--bd-1);
-  border-radius: var(--radius);
-  padding: 7px 9px;
-  margin-bottom: 8px;
-  cursor: pointer;
-  color: var(--tx-2);
-  transition: background .12s, color .12s, border-color .12s;
+/* Compact theme picker: a row of colour dots, click one to switch instantly. */
+.vibe-dots-row { display: flex; align-items: center; gap: 8px; padding: 6px 2px; margin-bottom: 8px; }
+.vibe-dot {
+  width: 20px; height: 20px; border-radius: 50%;
+  border: 0; padding: 0; cursor: pointer;
+  box-shadow: 0 0 0 1px var(--bd-2) inset;
+  transition: transform .12s, box-shadow .12s;
 }
-.theme-pick:hover { background: var(--bg-3); color: var(--tx-1); border-color: var(--bd-2); }
-.theme-pick-sw { display: inline-flex; gap: 2px; flex: none; }
-.theme-pick-sw i { width: 9px; height: 14px; border-radius: 3px; display: block; }
-.theme-pick-name { font-size: 12px; font-weight: 550; flex: 1; text-align: left; }
-.theme-pick svg { opacity: .6; flex: none; }
+.vibe-dot:hover { transform: scale(1.12); }
+.vibe-dot.active { box-shadow: 0 0 0 2px var(--bg-1), 0 0 0 4px var(--accent); }
 
 /* Appearance picker (Settings) */
 .appearance-grid {
