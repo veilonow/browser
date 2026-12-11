@@ -779,17 +779,18 @@ export default function App() {
             onSelect={setSection}
             iphone={features.includes("iphone")}
             traffic={features.includes("traffic")}
+            android={features.includes("android")}
             theme={theme}
             onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
           />
           <main className="main">
             {section === "browsers" && <BrowsersView />}
-            {section === "android" && <AndroidView />}
+            {section === "android" && features.includes("android") && <AndroidView />}
             {section === "iphone" && features.includes("iphone") && <IphoneView />}
             {section === "traffic" && features.includes("traffic") && <TrafficView />}
             {section === "proxies" && <ProxiesView />}
             {section === "fingerprints" && <FingerprintsView />}
-            {section === "androidTemplates" && <AndroidTemplatesView onOpenAndroid={() => setSection("android")} />}
+            {section === "androidTemplates" && features.includes("android") && <AndroidTemplatesView onOpenAndroid={() => setSection("android")} />}
             {section === "account" && <AccountView onOpenFingerprints={() => setSection("fingerprints")} />}
             {section === "settings" && <SettingsView />}
           </main>
@@ -804,12 +805,13 @@ export default function App() {
 }
 
 function Sidebar({
-  section, onSelect, iphone, traffic, theme, onToggleTheme,
+  section, onSelect, iphone, traffic, android, theme, onToggleTheme,
 }: {
   section: Section;
   onSelect: (s: Section) => void;
   iphone: boolean;
   traffic: boolean;
+  android: boolean;
   theme: "dark" | "light";
   onToggleTheme: () => void;
 }) {
@@ -818,7 +820,7 @@ function Sidebar({
       label: "Workspace",
       items: [
         { id: "browsers", label: "Browsers", svg: <IconShard /> },
-        { id: "android", label: "Android", svg: <IconPhone /> },
+        ...(android ? [{ id: "android" as Section, label: "Android", svg: <IconPhone /> }] : []),
         ...(iphone ? [{ id: "iphone" as Section, label: "iPhone (beta)", svg: <IconPhone /> }] : []),
         { id: "proxies", label: "Proxies", svg: <IconWire /> },
         ...(traffic ? [{ id: "traffic" as Section, label: "Traffic (beta)", svg: <IconWire /> }] : []),
@@ -828,7 +830,7 @@ function Sidebar({
       label: "Library",
       items: [
         { id: "fingerprints", label: "Fingerprints", svg: <IconHex /> },
-        { id: "androidTemplates", label: "Android", svg: <IconPhone /> },
+        ...(android ? [{ id: "androidTemplates" as Section, label: "Android", svg: <IconPhone /> }] : []),
       ],
     },
     {
