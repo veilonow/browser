@@ -23,6 +23,7 @@ TMPD=${VEILO_TMPD:-/data/local/tmp}
 SAVED=$TMPD/veilo-proxy-before
 STORE=${VEILO_STORE:-/system/etc/security/cacerts}
 APEX=${VEILO_APEX:-/apex/com.android.conscrypt/cacerts}
+CMDLINE=${VEILO_CMDLINE:-/data/local/tmp/chrome-command-line}
 
 undo_rules() {
   iptables -t nat -D OUTPUT -j $CHAIN 2>/dev/null
@@ -72,6 +73,11 @@ case "$1" in
   start)
     name="$2"; p443="$3"; p80="$4"
     install_ca "$name" || exit 1
+    # Chrome uses its own root store and ignores the system CA we just installed, so on this
+    # debuggable emulator point its command line at us. install_ca already force-stopped Chrome,
+    # so it re-reads this on next launch.
+    echo 'chrome --ignore-certificate-errors' > $CMDLINE
+    chmod 644 $CMDLINE
     [ -f $SAVED ] || settings get global http_proxy > $SAVED
     settings put global http_proxy :0
     undo_rules
@@ -93,6 +99,9 @@ case "$1" in
     ;;
   stop)
     undo_rules
+    # Give Chrome its normal certificate checking back.
+    rm -f $CMDLINE
+    am force-stop com.android.chrome 2>/dev/null
     if [ -f $SAVED ]; then
       old=$(cat $SAVED)
       if [ -n "$old" ] && [ "$old" != "null" ]; then settings put global http_proxy "$old"; else settings put global http_proxy :0; fi

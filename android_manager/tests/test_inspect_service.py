@@ -45,7 +45,8 @@ def phone(tmp_path):
     log.write_text("")
     # Forward slashes: the Windows CI shell can't glob backslash paths, and phones use them anyway.
     env = dict(os.environ, PATH=f"{bin_dir.as_posix()}{os.pathsep}{os.environ['PATH']}", LOG=log.as_posix(), PROXY=proxy.as_posix(),
-               VEILO_STORE=store.as_posix(), VEILO_APEX=apex.as_posix(), VEILO_TMPD=tmpd.as_posix())
+               VEILO_STORE=store.as_posix(), VEILO_APEX=apex.as_posix(), VEILO_TMPD=tmpd.as_posix(),
+               VEILO_CMDLINE=(tmp_path / "chrome-command-line").as_posix())
 
     def run(*args):
         return subprocess.run(["sh", script.as_posix(), *args], env=env, capture_output=True, text=True)
@@ -53,7 +54,7 @@ def phone(tmp_path):
     return run, store, log, proxy
 
 
-def test_start_trusts_the_ca_redirects_traffic_and_stop_restores_the_phones_proxy(phone):
+def test_start_trusts_the_ca_redirects_traffic_and_stop_restores_the_phones_proxy(phone, tmp_path):
     run, store, log, proxy = phone
     out = run("start", "c0ffee00.0", "40001", "40002")
     assert out.returncode == 0, out.stdout + out.stderr
@@ -73,6 +74,8 @@ def test_start_trusts_the_ca_redirects_traffic_and_stop_restores_the_phones_prox
     assert any(l.startswith("nsenter -t 1 -m ") for l in binds), "init namespace must be covered"
     assert "am force-stop com.android.chrome" in lines, "Chrome must be restarted to re-read certs"
     assert any(l.startswith("restorecon ") for l in lines), "policy must set the cert label"
+    cmdline = tmp_path / "chrome-command-line"
+    assert cmdline.read_text().strip() == "chrome --ignore-certificate-errors", "Chrome needs the flag to trust our cert"
     assert proxy.read_text().strip() == ":0", "proxy-aware apps must not bypass the redirect"
 
     # Starting again (after Detach and a new attach) succeeds without re-copying the cert, and the
@@ -87,6 +90,7 @@ def test_start_trusts_the_ca_redirects_traffic_and_stop_restores_the_phones_prox
     assert out.returncode == 0 and "VEILO_OK" in out.stdout
     assert proxy.read_text().strip() == "10.0.2.2:41234"
     assert "iptables -t nat -D OUTPUT -j VEILO_INSPECT" in log.read_text().splitlines()
+    assert not cmdline.exists(), "stopping must restore Chrome's normal certificate checking"
 
 
 def test_start_fails_loudly_when_the_certificate_cannot_be_mounted(phone, tmp_path):
