@@ -1615,7 +1615,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   z-index: 250;
   width: 340px;
   max-height: 480px;
-  background: var(--bg-2);
+  background: var(--pop-bg);
   border: 1px solid var(--bd-2);
   border-radius: var(--radius-lg);
   box-shadow: 0 18px 48px #000c, 0 0 0 1px #6b5bff40;
@@ -2000,7 +2000,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   position: fixed;
   z-index: 200;
   min-width: 160px;
-  background: var(--bg-2);
+  background: var(--pop-bg);
   border: 1px solid var(--bd-2);
   border-radius: var(--radius);
   padding: 4px;

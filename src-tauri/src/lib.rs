@@ -1357,6 +1357,18 @@ pub fn run() {
                 Err(e) => eprintln!("[launcher] temporary purge failed: {e}"),
             }
 
+            // Pre-fetch curated extensions (Cookie-Editor, etc.) so they're unpacked
+            // and ready for the next profile launch — a launch only loads cached ones.
+            tauri::async_runtime::spawn(async {
+                let (ok, fail) = extensions::install_enabled().await;
+                if !ok.is_empty() {
+                    eprintln!("[launcher] extensions ready: {}", ok.join(", "));
+                }
+                for (id, e) in fail {
+                    eprintln!("[launcher] extension {id} failed: {e}");
+                }
+            });
+
             // API task on the shared tokio runtime.
             match settings::ensure_secret() {
                 Ok(s) if s.api_enabled => {
