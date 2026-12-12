@@ -15,5 +15,6 @@ export const VIBE_IDS = VIBES.map((v) => v.id);
 export function migrateVibe(raw: string | null): Vibe {
   if (raw === "light") return "candy";
   if (raw === "dark") return "nebula";
-  return VIBE_IDS.includes(raw as Vibe) ? (raw as Vibe) : "nebula";
+  // New installs (no saved vibe) default to Aurora Glass.
+  return VIBE_IDS.includes(raw as Vibe) ? (raw as Vibe) : "aurora";
 }

@@ -133,7 +133,10 @@ pub struct VeiloLink {
 
 /// The user id inside a vless:// link; each Veilo location has its own.
 fn vless_user(link: &str) -> Option<String> {
-    url::Url::parse(link.trim()).ok().map(|u| u.username().to_string()).filter(|s| !s.is_empty())
+    url::Url::parse(link.trim())
+        .ok()
+        .map(|u| u.username().to_string())
+        .filter(|s| !s.is_empty())
 }
 
 /// Adds or refreshes the account's Veilo locations, matched by their user id so a
@@ -142,24 +145,35 @@ pub fn sync_veilo(links: &[VeiloLink]) -> Result<(usize, usize)> {
     let mut s = load()?;
     let (mut added, mut updated) = (0, 0);
     let mut seen = std::collections::HashSet::new();
+    // Old id -> stable id, so profile bindings follow a Veilo proxy across machines.
+    let mut remap = std::collections::HashMap::new();
     for l in links {
-        let Some(mut e) = vless_entry(&l.link) else { continue };
+        let Some(mut e) = vless_entry(&l.link) else {
+            continue;
+        };
         e.name = format!("Veilo · {}", l.name);
         e.country = l.country.clone();
         e.notes = VEILO_NOTE.into();
         let user = vless_user(&e.link);
         if let Some(u) = &user {
             seen.insert(u.clone());
+            // Deterministic id from the location's account user id: identical on every PC.
+            e.id = format!("veilo-{u}");
         }
         if let Some(slot) = s.proxies.iter_mut().find(|p| {
             p.kind == ProxyKind::Vless && p.notes == VEILO_NOTE && vless_user(&p.link) == user
         }) {
-            if slot.link != e.link || slot.name != e.name || slot.country != e.country {
-                slot.link = e.link;
-                slot.name = e.name;
-                slot.country = e.country;
+            let changed = slot.link != e.link || slot.name != e.name || slot.country != e.country;
+            if !e.id.is_empty() && slot.id != e.id {
+                remap.insert(slot.id.clone(), e.id.clone());
+                slot.id = e.id.clone();
+                updated += 1;
+            } else if changed {
                 updated += 1;
             }
+            slot.link = e.link;
+            slot.name = e.name;
+            slot.country = e.country;
         } else {
             s.proxies.push(e);
             added += 1;
@@ -175,6 +189,7 @@ pub fn sync_veilo(links: &[VeiloLink]) -> Result<(usize, usize)> {
         });
     }
     save(&s)?;
+    crate::profile::remap_proxy_bindings(&remap)?;
     Ok((added, updated))
 }
 
@@ -311,12 +326,20 @@ pub fn parse_bulk(text: &str, default_kind: ProxyKind) -> Vec<ProxyEntry> {
 pub fn vless_entry(link: &str) -> Option<ProxyEntry> {
     crate::xray::vless_outbound(link).ok()?;
     let u = url::Url::parse(link.trim()).ok()?;
-    let host = u.host_str()?.trim_start_matches('[').trim_end_matches(']').to_string();
+    let host = u
+        .host_str()?
+        .trim_start_matches('[')
+        .trim_end_matches(']')
+        .to_string();
     let port = u.port()?;
     let name = crate::xray::link_name(link);
     Some(ProxyEntry {
         id: uuid::Uuid::new_v4().to_string(),
-        name: if name.is_empty() { format!("VLESS {host}") } else { name },
+        name: if name.is_empty() {
+            format!("VLESS {host}")
+        } else {
+            name
+        },
         kind: ProxyKind::Vless,
         host,
         port,
@@ -572,7 +595,11 @@ pub async fn geo_check_via(
 ) -> Result<GeoInfo> {
     if let Some(e) = entry.filter(|e| e.kind == ProxyKind::Vless) {
         let t = crate::xray::start(&e.link).await?;
-        return Box::pin(geo_check_via(Some(&crate::tunnel::local_socks(t.addr)), provider_override)).await;
+        return Box::pin(geo_check_via(
+            Some(&crate::tunnel::local_socks(t.addr)),
+            provider_override,
+        ))
+        .await;
     }
     let provider = provider_override
         .filter(|s| !s.is_empty())
@@ -980,18 +1007,32 @@ mod tests {
 
     #[test]
     fn veilo_sync_updates_rotated_link_in_place() {
-        let _g = crate::store::tests::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::store::tests::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let root = std::env::temp_dir().join(format!("veilo-sync-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::env::set_var("VEILO_QA_CONFIG_ROOT", &root);
 
         // Two locations on the same server, told apart only by their user id.
-        let links = |pbk: &str| vec![
-            VeiloLink { name: "Germany".into(), country: "DE".into(), link: format!(
-                "vless://id-de@vpn.veilonow.io:443?type=tcp&security=reality&pbk={pbk}&sni=a.com#x") },
-            VeiloLink { name: "USA".into(), country: "US".into(), link: format!(
-                "vless://id-us@vpn.veilonow.io:443?type=tcp&security=reality&pbk={pbk}&sni=a.com#x") },
-        ];
+        let links = |pbk: &str| {
+            vec![
+                VeiloLink {
+                    name: "Germany".into(),
+                    country: "DE".into(),
+                    link:
+                        format!(
+                "vless://id-de@vpn.veilonow.io:443?type=tcp&security=reality&pbk={pbk}&sni=a.com#x"),
+                },
+                VeiloLink {
+                    name: "USA".into(),
+                    country: "US".into(),
+                    link:
+                        format!(
+                "vless://id-us@vpn.veilonow.io:443?type=tcp&security=reality&pbk={pbk}&sni=a.com#x"),
+                },
+            ]
+        };
         assert_eq!(sync_veilo(&links("k1")).unwrap(), (2, 0));
         let first = list().unwrap();
         assert_eq!(sync_veilo(&links("k1")).unwrap(), (0, 0));
@@ -1001,30 +1042,102 @@ mod tests {
         std::env::remove_var("VEILO_QA_CONFIG_ROOT");
         let _ = std::fs::remove_dir_all(&root);
         assert_eq!(after.len(), 2);
-        assert_eq!(after.iter().map(|p| p.id.clone()).collect::<Vec<_>>(), first.iter().map(|p| p.id.clone()).collect::<Vec<_>>());
-        assert_eq!((after[1].name.as_str(), after[1].country.as_str()), ("Veilo · USA", "US"));
+        assert_eq!(
+            after.iter().map(|p| p.id.clone()).collect::<Vec<_>>(),
+            first.iter().map(|p| p.id.clone()).collect::<Vec<_>>()
+        );
+        assert_eq!(
+            (after[1].name.as_str(), after[1].country.as_str()),
+            ("Veilo · USA", "US")
+        );
         assert!(after.iter().all(|p| p.link.contains("pbk=k2")));
     }
 
     #[test]
+    fn veilo_sync_gives_stable_ids_and_heals_profile_bindings() {
+        let _g = crate::store::tests::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let root = std::env::temp_dir().join(format!("veilo-heal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        std::env::set_var("VEILO_QA_CONFIG_ROOT", &root);
+        crate::store::set_active_account(Some("1")).unwrap();
+
+        let link =
+            "vless://id-de@vpn.veilonow.io:443?type=tcp&security=reality&pbk=k&sni=a.com#x";
+        // A Veilo proxy already in the store under an old random id, bound by a profile.
+        let mut s = load().unwrap();
+        let mut e = vless_entry(link).unwrap();
+        e.id = "old-random-id".into();
+        e.notes = VEILO_NOTE.into();
+        s.proxies.push(e);
+        save(&s).unwrap();
+        let pdir = crate::store::profiles_dir().unwrap();
+        std::fs::create_dir_all(&pdir).unwrap();
+        std::fs::write(
+            pdir.join("p1.json"),
+            r#"{"_meta":{"id":"p1","proxy_id":"old-random-id"}}"#,
+        )
+        .unwrap();
+
+        sync_veilo(&[VeiloLink {
+            name: "Germany".into(),
+            country: "DE".into(),
+            link: link.into(),
+        }])
+        .unwrap();
+
+        let proxies = list().unwrap();
+        let profile = std::fs::read_to_string(pdir.join("p1.json")).unwrap();
+        crate::store::set_active_account(None).unwrap();
+        std::env::remove_var("VEILO_QA_CONFIG_ROOT");
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert_eq!(proxies.len(), 1);
+        assert_eq!(proxies[0].id, "veilo-id-de", "Veilo id must be deterministic");
+        assert!(
+            profile.contains("veilo-id-de") && !profile.contains("old-random-id"),
+            "profile binding must be remapped to the stable id, got: {profile}"
+        );
+    }
+
+    #[test]
     fn veilo_sync_prunes_routes_the_account_dropped() {
-        let _g = crate::store::tests::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = crate::store::tests::ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let root = std::env::temp_dir().join(format!("veilo-prune-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::env::set_var("VEILO_QA_CONFIG_ROOT", &root);
 
-        let de = VeiloLink { name: "Germany".into(), country: "DE".into(), link:
-            "vless://id-de@vpn.veilonow.io:443?type=tcp&security=reality&pbk=k&sni=a.com#x".into() };
-        let us = VeiloLink { name: "USA".into(), country: "US".into(), link:
-            "vless://id-us@vpn.veilonow.io:443?type=tcp&security=reality&pbk=k&sni=a.com#x".into() };
+        let de = VeiloLink {
+            name: "Germany".into(),
+            country: "DE".into(),
+            link: "vless://id-de@vpn.veilonow.io:443?type=tcp&security=reality&pbk=k&sni=a.com#x"
+                .into(),
+        };
+        let us = VeiloLink {
+            name: "USA".into(),
+            country: "US".into(),
+            link: "vless://id-us@vpn.veilonow.io:443?type=tcp&security=reality&pbk=k&sni=a.com#x"
+                .into(),
+        };
         assert_eq!(sync_veilo(&[de, us.clone()]).unwrap(), (2, 0));
 
         // An external proxy the customer added themselves must survive a sync.
         let mut s = load().unwrap();
         s.proxies.push(ProxyEntry {
-            id: "ext1".into(), name: "My SOCKS".into(), kind: ProxyKind::Socks5,
-            host: "1.2.3.4".into(), port: 1080, username: String::new(), password: String::new(),
-            country: "US".into(), notes: String::new(), link: String::new(),
+            id: "ext1".into(),
+            name: "My SOCKS".into(),
+            kind: ProxyKind::Socks5,
+            host: "1.2.3.4".into(),
+            port: 1080,
+            username: String::new(),
+            password: String::new(),
+            country: "US".into(),
+            notes: String::new(),
+            link: String::new(),
         });
         save(&s).unwrap();
 

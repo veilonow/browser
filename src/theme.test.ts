@@ -12,9 +12,9 @@ describe("migrateVibe", () => {
     for (const id of VIBE_IDS) expect(migrateVibe(id)).toBe(id);
   });
 
-  it("falls back to nebula for a missing or unknown value", () => {
-    expect(migrateVibe(null)).toBe("nebula");
-    expect(migrateVibe("")).toBe("nebula");
-    expect(migrateVibe("midnight")).toBe("nebula");
+  it("falls back to aurora (new-install default) for a missing or unknown value", () => {
+    expect(migrateVibe(null)).toBe("aurora");
+    expect(migrateVibe("")).toBe("aurora");
+    expect(migrateVibe("midnight")).toBe("aurora");
   });
 });

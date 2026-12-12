@@ -273,7 +273,7 @@ type ApiInfo = {
   base_url: string;
   token: string;
 };
-type Section = "browsers" | "android" | "iphone" | "traffic" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings" | "extensions" | "warmup" | "trash";
+type Section = "browsers" | "android" | "iphone" | "traffic" | "proxies" | "fingerprints" | "premium" | "androidTemplates" | "account" | "settings" | "extensions" | "warmup" | "trash";
 type AndroidManagerStatus = { running: boolean; pid: number | null; base_url: string; config_path: string };
 type AndroidHostCheck = { name: string; ok: boolean; detail: string };
 type AndroidValidation = { ok: boolean; runtime?: string; checks: AndroidHostCheck[] };
@@ -404,6 +404,7 @@ type FingerprintEntry = {
   gpu: string;
   tag_color: string;
   builtin: boolean;
+  listed_at?: string;
   payload: any;
 };
 
@@ -729,7 +730,10 @@ export default function App() {
   // Invite-only pages the shop turned on for this account (Admin → Accounts → "iPhone beta").
   const [features, setFeatures] = useState<string[]>([]);
   useEffect(() => {
-    const load = () => invoke<AccountStatus>("account_status").then((s) => setFeatures(s.features ?? [])).catch(() => {});
+    const load = () => {
+      invoke<AccountStatus>("account_status").then((s) => setFeatures(s.features ?? [])).catch(() => {});
+      invoke("account_report_version").catch(() => {});
+    };
     load();
     const t = window.setInterval(load, 60_000);
     window.addEventListener(ACCOUNT_CHANGED, load);
@@ -801,6 +805,7 @@ export default function App() {
             {section === "traffic" && features.includes("traffic") && <TrafficView />}
             {section === "proxies" && <ProxiesView />}
             {section === "fingerprints" && <FingerprintsView />}
+            {section === "premium" && <FingerprintsView premium />}
             {section === "androidTemplates" && features.includes("android") && <AndroidTemplatesView onOpenAndroid={() => setSection("android")} />}
             {section === "account" && <AccountView onOpenFingerprints={() => setSection("fingerprints")} />}
             {section === "settings" && <SettingsView />}
@@ -829,7 +834,7 @@ function Sidebar({
   vibe: Vibe;
   setVibe: (v: Vibe) => void;
 }) {
-  const sections: { label: string; items: { id: Section; label: string; svg: ReactNode }[] }[] = [
+  const sections: { label: string; items: { id: Section; label: string; svg: ReactNode; star?: boolean }[] }[] = [
     {
       label: "Workspace",
       items: [
@@ -844,6 +849,7 @@ function Sidebar({
       label: "Library",
       items: [
         { id: "fingerprints", label: "Fingerprints", svg: <IconHex /> },
+        { id: "premium" as Section, label: "Premium", svg: <IconHex />, star: true },
         ...(android ? [{ id: "androidTemplates" as Section, label: "Android", svg: <IconPhone /> }] : []),
       ],
     },
@@ -896,6 +902,7 @@ function Sidebar({
               >
                 <span className="nav-icon">{it.svg}</span>
                 <span>{it.label}</span>
+                {it.star && <span className="nav-star" title="Premium — copy a specific real computer">★</span>}
                 {section === it.id && <span className="nav-active-dot" />}
               </button>
             ))}
@@ -1170,6 +1177,21 @@ function BrowsersView() {
     return () => clearInterval(h);
   }, [running]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [viewMode, setViewMode] = useState<"list" | "cards">(
+    () => (localStorage.getItem("veilo-view") === "cards" ? "cards" : "list"),
+  );
+  const switchView = (m: "list" | "cards") => {
+    setViewMode(m);
+    try { localStorage.setItem("veilo-view", m); } catch { /* ignore */ }
+  };
+  // Profile clicked in card view: opens a brief detail panel.
+  const [detail, setDetail] = useState<ProfileMeta | null>(null);
+  const [detailStored, setDetailStored] = useState<any | null>(null);
+  const openDetail = async (p: ProfileMeta) => {
+    setDetail(p);
+    setDetailStored(null);
+    try { setDetailStored(await invoke<any>("profile_get", { id: p.id })); } catch { /* best effort */ }
+  };
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [fingerprints, setFingerprints] = useState<FingerprintEntry[]>([]);
   const [quickEdit, setQuickEdit] = useState<{ kind: "proxy" | "notes"; profile: ProfileMeta } | null>(null);
@@ -1342,7 +1364,19 @@ function BrowsersView() {
       // Don't optimistically flip `running` here; the 2s poll above picks
       // up the new child immediately and anchors the uptime clock.
     } catch (e) {
-      toast.err(String(e));
+      const msg = String(e);
+      const limit = msg.match(/TRIAL_FP_LIMIT:(\d+)/);
+      if (limit) {
+        if ((await confirmModal({
+          title: "Daily free-fingerprint limit reached",
+          message: `Trial accounts can run ${limit[1]} free fingerprints per day. Upgrade to a plan for unlimited fingerprints and profiles.`,
+          buttons: [{ label: "Later", value: false }, { label: "See plans", value: true, primary: true }],
+        })) === true) {
+          openUrl("https://veilonow.io/browser.php#pricing").catch(() => {});
+        }
+      } else {
+        toast.err(msg);
+      }
     } finally {
       setStartBusy((s) => {
         const n = new Set(s);
@@ -1598,8 +1632,16 @@ function BrowsersView() {
   };
 
   const newProfile = async () => {
+    // The inline editor lives in the list; creating always shows it there.
+    switchView("list");
     setDraft({ ...defaultForm(), name: randomPersonName(profiles.map((p) => p.name)) });
     setExpanded("__new__");
+  };
+  // Edit from the card detail panel: jump to the list and open the inline editor.
+  const editFromDetail = async (p: ProfileMeta) => {
+    setDetail(null);
+    switchView("list");
+    await expand(p.id);
   };
 
   const saveDraft = async () => {
@@ -1735,6 +1777,24 @@ function BrowsersView() {
               <button className="btn-ghost btn-sm" onClick={() => setSelected(new Set())}>Clear</button>
             </div>
           )}
+          <div className="view-toggle" role="group" aria-label="View mode">
+            <button
+              className={viewMode === "list" ? "active" : ""}
+              onClick={() => switchView("list")}
+              title="List view"
+              aria-label="List view"
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M5 4h8M5 8h8M5 12h8"/><circle cx="2.2" cy="4" r=".6" fill="currentColor" stroke="none"/><circle cx="2.2" cy="8" r=".6" fill="currentColor" stroke="none"/><circle cx="2.2" cy="12" r=".6" fill="currentColor" stroke="none"/></svg>
+            </button>
+            <button
+              className={viewMode === "cards" ? "active" : ""}
+              onClick={() => switchView("cards")}
+              title="Card view"
+              aria-label="Card view"
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+            </button>
+          </div>
           <button className="btn-ghost" onClick={bulkImport} title="Create profiles from exported JSON in the clipboard"><Icon.Download /> Import</button>
           <button className="btn-ghost" onClick={() => setTemplatePickerOpen(true)}><ShardMini /> From template</button>
           <button className="btn-primary" onClick={newProfile}>+ New profile</button>
@@ -1818,6 +1878,7 @@ function BrowsersView() {
         );
       })()}
 
+      {viewMode === "list" && (
       <div className="rows">
         <div className="rows-head t-cols">
           <div></div>
@@ -2005,6 +2066,76 @@ function BrowsersView() {
           </div>
         )}
       </div>
+      )}
+      {viewMode === "cards" && (
+        <div className="cards-grid">
+          {paged.map((p) => {
+            const px = p.proxy_id ? proxyMap[p.proxy_id] : null;
+            const isRunning = !!running[p.id];
+            const isSel = selected.has(p.id);
+            // Stable accent colour per profile, so cards are easy to tell apart.
+            const hue = [...p.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
+            return (
+              <div
+                key={p.id}
+                className={`pcard ${isRunning ? "pcard-running" : ""} ${p.pinned ? "pcard-pinned" : ""} ${isSel ? "pcard-sel" : ""}`}
+                style={{ ["--pcard-accent" as any]: `hsl(${hue} 72% 58%)`, ["--pcard-tint" as any]: `hsl(${hue} 72% 58% / 0.08)` }}
+                onClick={() => openDetail(p)}
+                onContextMenu={(e) => openProfileMenu(e, p)}
+              >
+                <div className="pcard-top">
+                  <span className={`pill-status ${isRunning ? "ps-on" : "ps-off"}`}><i className="dot" />{isRunning ? "Running" : "Idle"}</span>
+                  <input type="checkbox" checked={isSel} onClick={(e) => e.stopPropagation()} onChange={() => toggleSel(p.id)} />
+                </div>
+                <div className="pcard-name">{p.pinned && <span className="pin-mark" title="Pinned"><Icon.Pin2 /></span>}{p.name}</div>
+                <div className="pcard-sub mono">{p.id.slice(0, 8)}</div>
+                <div className="pcard-proxy">
+                  {px ? (
+                    <>
+                      <span className={`badge badge-${px.kind}`}>{px.kind}</span>
+                      {px.country && (<><CountryFlag cc={px.country} /><span className="flag">{px.country}</span></>)}
+                      <span className="mono small">{px.host}:{px.port}</span>
+                    </>
+                  ) : <span className="muted small">— direct —</span>}
+                </div>
+                {p.notes ? <div className="pcard-notes" title={p.notes}>{p.notes}</div> : null}
+                <div className="pcard-meta">
+                  <span className="muted small">{(() => { const live = isRunning ? Date.now() - running[p.id] : 0; const total = p.total_runtime_ms + live; return total > 0 ? fmtUptime(total) : "—"; })()}</span>
+                  <span className="muted small">{p.last_launched_at ? fmtTs(p.last_launched_at) : "never"}</span>
+                </div>
+                <div className="pcard-actions" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    className={`btn-launch ${isRunning ? "btn-launch-stop" : ""}`}
+                    onClick={() => startStop(p)}
+                    disabled={!isRunning && startBusy.has(p.id)}
+                  >
+                    {isRunning ? (
+                      <><span className="btn-launch-ico"><Icon.Stop size={10} /></span><span>Stop</span></>
+                    ) : startBusy.has(p.id) ? (
+                      <><span className="btn-launch-ico spin"><Icon.Play size={10} /></span><span>…</span></>
+                    ) : (
+                      <><span className="btn-launch-ico"><Icon.Play size={10} /></span><span>Start</span></>
+                    )}
+                  </button>
+                  <button className="icon-btn" onClick={() => editFromDetail(p)} title="Edit"><Icon.Edit /></button>
+                  <button className="icon-btn" onClick={(e) => openProfileMenu(e, p)} title="More actions"><Icon.More /></button>
+                </div>
+              </div>
+            );
+          })}
+          {visible.length === 0 && (
+            <div className="empty-rich" style={{ gridColumn: "1 / -1" }}>
+              <div className="empty-shard"><ShardLogo /></div>
+              <h3>No profiles yet</h3>
+              <p>Pick a fingerprint template to start from a curated real-Chrome snapshot, or build one from scratch.</p>
+              <div className="empty-cta">
+                <button className="btn-ghost" onClick={() => setTemplatePickerOpen(true)}><ShardMini /> From template</button>
+                <button className="btn-primary" onClick={newProfile}>+ New profile</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {pageCount > 1 && (
         <div className="pager">
           <button className="btn-ghost btn-sm" disabled={page <= 1}
@@ -2015,6 +2146,46 @@ function BrowsersView() {
         </div>
       )}
       {ctx.node}
+      {detail && (() => {
+        const p = detail;
+        const px = p.proxy_id ? proxyMap[p.proxy_id] : null;
+        const isRunning = !!running[p.id];
+        const fp = detailStored ? fingerprints.find((x) => x.id === detailStored?._meta?.gpu_preset_id) : null;
+        const ua = detailStored?.user_agent as string | undefined;
+        const tz = detailStored?.timezone as string | undefined;
+        const live = isRunning ? Date.now() - running[p.id] : 0;
+        const total = p.total_runtime_ms + live;
+        return (
+          <div className="dialog-bg" onClick={() => setDetail(null)}>
+            <div className="dialog pdetail" onClick={(e) => e.stopPropagation()}>
+              <header className="dialog-head">
+                <h2><ShardMini /> {p.name}</h2>
+                <button className="icon-btn" onClick={() => setDetail(null)}>✕</button>
+              </header>
+              <div className="pdetail-body">
+                <div className="pd-row"><span>Status</span><b><span className={`pill-status ${isRunning ? "ps-on" : "ps-off"}`}><i className="dot" />{isRunning ? "Running" : "Idle"}</span></b></div>
+                <div className="pd-row"><span>ID</span><b className="mono small">{p.id}</b></div>
+                {p.folder && <div className="pd-row"><span>Group</span><b>{p.folder}</b></div>}
+                <div className="pd-row"><span>Proxy</span><b>{px ? `${px.kind.toUpperCase()} · ${px.country ? px.country + " · " : ""}${px.host}:${px.port}` : "— direct —"}</b></div>
+                <div className="pd-row"><span>Device</span><b>{fp ? fp.label : (detailStored ? "Custom" : "…")}</b></div>
+                {fp && <div className="pd-row"><span>OS / GPU</span><b>{fp.platform} · {fp.gpu}</b></div>}
+                {tz && <div className="pd-row"><span>Time zone</span><b>{tz === AUTO_TZ ? "Auto — matches proxy" : tz}</b></div>}
+                {ua && <div className="pd-row"><span>User-Agent</span><b className="mono small pd-ua">{ua}</b></div>}
+                <div className="pd-row"><span>Created</span><b>{p.created_at ? fmtTs(p.created_at) : "—"}</b></div>
+                <div className="pd-row"><span>Last run</span><b>{p.last_launched_at ? fmtTs(p.last_launched_at) : "never"}</b></div>
+                <div className="pd-row"><span>Total uptime</span><b>{total > 0 ? fmtUptime(total) : "—"}</b></div>
+                {p.notes && <div className="pd-row"><span>Notes</span><b>{p.notes}</b></div>}
+              </div>
+              <div className="pdetail-foot">
+                <button className={`btn-launch ${isRunning ? "btn-launch-stop" : ""}`} onClick={() => startStop(p)}>{isRunning ? "Stop" : "Start"}</button>
+                <button className="btn-ghost" onClick={() => editFromDetail(p)}><Icon.Edit /> Edit</button>
+                <button className="btn-ghost" onClick={() => { cloneProfile(p.id); setDetail(null); }}><Icon.Clone /> Clone</button>
+                <button className="btn-ghost danger" onClick={() => { remove(p.id); setDetail(null); }}><Icon.Trash /> Delete</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {quickEdit && (
         <QuickEditDialog
           kind={quickEdit.kind}
@@ -4735,13 +4906,20 @@ function ProxyEditor({ initial, onClose }: { initial: ProxyEntry; onClose: () =>
   );
 }
 
-function FingerprintsView() {
+function FingerprintsView({ premium = false }: { premium?: boolean }) {
   const [items, setItems] = useState<FingerprintEntry[]>([]);
   const [importerOpen, setImporterOpen] = useState(false);
+  const [saleDates, setSaleDates] = useState<Record<string, string>>({});
 
   const reload = () =>
     invoke<FingerprintEntry[]>("fingerprint_list").then(setItems).catch((e) => toast.err(String(e)));
   useEffect(() => { reload(); }, []);
+  // Pull the day's fresh free presets into the library + premium sale dates; quiet when signed out.
+  useEffect(() => {
+    invoke<{ free_added: number; free_total: number; premium_dates: Record<string, string> }>("account_fp_catalog")
+      .then((r) => { setSaleDates(r.premium_dates || {}); if (r.free_added > 0) reload(); })
+      .catch(() => {});
+  }, []);
 
   const use = async (id: string) => {
     try {
@@ -4798,37 +4976,47 @@ function FingerprintsView() {
 
   return (
     <section className="page">
-      <Topbar crumbs={["Library", "Fingerprints"]} search="" onSearch={() => {}} />
+      <Topbar crumbs={["Library", premium ? "Premium" : "Fingerprints"]} search="" onSearch={() => {}} />
       <div className="page-title">
-        <h1>Fingerprint Library</h1>
+        <h1>{premium ? <>Premium Fingerprints <span className="h1-star">★</span></> : "Fingerprint Library"}</h1>
         <div className="page-actions">
-          <button
-            className="btn-ghost"
-            onClick={async () => {
-              try {
-                const path = await invoke<string>("fingerprint_dir");
-                // Reveal folder via tauri-plugin-opener.
-                await openPath(path);
-              } catch (e) { toast.err(String(e)); }
-            }}
-            title="Reveal the on-disk library folder; drop JSONs here to add them"
-          >
-            <Icon.Folder /> Library folder
-          </button>
-          <button className="btn-ghost" onClick={importJsonFile}><Icon.Folder /> Import from file</button>
+          {!premium && (
+            <>
+              <button
+                className="btn-ghost"
+                onClick={async () => {
+                  try {
+                    const path = await invoke<string>("fingerprint_dir");
+                    // Reveal folder via tauri-plugin-opener.
+                    await openPath(path);
+                  } catch (e) { toast.err(String(e)); }
+                }}
+                title="Reveal the on-disk library folder; drop JSONs here to add them"
+              >
+                <Icon.Folder /> Library folder
+              </button>
+              <button className="btn-ghost" onClick={importJsonFile}><Icon.Folder /> Import from file</button>
+            </>
+          )}
           <button className="btn-ghost" onClick={openShop}>Buy premium</button>
           <button className="btn-primary" onClick={getPremium}>Get my premium fingerprints</button>
         </div>
       </div>
       <p className="muted small" style={{ marginBottom: 14 }}>
-        Free device presets plus any premium fingerprints you bought on veilonow.io. Pick one in the
-        profile editor's <strong>Device preset</strong>. Premium ones copy a real computer, with its own
-        graphics card, CPU and Windows version.
+        {premium ? (
+          <>Premium fingerprints copy a <strong>specific real computer</strong> — its exact graphics card, CPU
+          and Windows version — so profiles look like genuine, named machines. Buy them from your wallet, then
+          pick one in the profile editor's <strong>Device preset</strong>.</>
+        ) : (
+          <>Free device presets plus any premium fingerprints you bought on veilonow.io. Pick one in the
+          profile editor's <strong>Device preset</strong>. Premium ones copy a real computer, with its own
+          graphics card, CPU and Windows version.</>
+        )}
       </p>
-      {items.length === 0 ? (
+      {!premium && items.length === 0 ? (
         <div className="empty">Library is empty — click "Import from file" or "Paste JSON".</div>
       ) : (
-        <LibraryGroups items={items} onUse={use} onRemove={remove} onBuy={openShop} />
+        <LibraryGroups items={items} saleDates={saleDates} onUse={use} onRemove={remove} onBuy={openShop} premiumOnly={premium} />
       )}
       {shopOv && (
         <PremiumShop overview={shopOv} onClose={() => setShopOv(null)} onBought={reload} />
@@ -4842,14 +5030,19 @@ function FingerprintsView() {
 
 /// Library entries grouped by OS (macOS → Windows → Linux → other).
 function LibraryGroups({
-  items, onUse, onRemove, onBuy,
+  items, onUse, onRemove, onBuy, premiumOnly = false, saleDates = {},
 }: {
   items: FingerprintEntry[];
   onUse: (id: string) => void;
   onRemove: (id: string) => void;
   onBuy: () => void;
+  premiumOnly?: boolean;
+  saleDates?: Record<string, string>;
 }) {
-  const sections = useMemo(() => librarySections(items), [items]);
+  const sections = useMemo(() => {
+    const s = librarySections(items);
+    return premiumOnly ? s.filter((g) => g.kind === "premium") : s;
+  }, [items, premiumOnly]);
   const title = (k: string, kind: string) =>
     kind === "premium" ? "My premium fingerprints" : kind === "imported" ? "My imported fingerprints" : `${k} presets`;
 
@@ -4881,6 +5074,9 @@ function LibraryGroups({
                       : t.chrome && <span className="lib-chrome">{/^\d/.test(t.chrome) ? `Chrome ${t.chrome}` : t.chrome}</span>}
                   </div>
                   <div className="lib-gpu mono" title={t.gpu}>{t.gpu || "—"}</div>
+                  {(t.listed_at || saleDates[t.id]) && (
+                    <div className="lib-sale">On sale since {t.listed_at || saleDates[t.id]}</div>
+                  )}
                   <div className="lib-card-foot">
                     <button className="btn-sm btn-ghost" onClick={() => onUse(t.id)}>Use →</button>
                     {t.builtin
@@ -5391,7 +5587,15 @@ function PremiumShop({ overview, onClose, onBought }: { overview: Overview; onCl
   const [pick, setPick] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const items = overview.premium.catalog;
-  const cats = Array.from(new Set(items.map((i) => i.category)));
+  const [q, setQ] = useState("");
+  const [vendor, setVendor] = useState("all");
+  const vendorOf = (g: string) => /nvidia/i.test(g) ? "NVIDIA" : /radeon|\bamd\b/i.test(g) ? "AMD" : /intel/i.test(g) ? "Intel" : /apple/i.test(g) ? "Apple" : "Other";
+  const filtered = items.filter((i) => {
+    if (vendor !== "all" && vendorOf(i.gpu) !== vendor) return false;
+    const t = q.trim().toLowerCase();
+    return !t || i.name.toLowerCase().includes(t) || i.gpu.toLowerCase().includes(t) || i.category.toLowerCase().includes(t);
+  });
+  const cats = Array.from(new Set(filtered.map((i) => i.category)));
   const total = items.filter((i) => pick.has(i.code)).reduce((s, i) => s + i.price_cents, 0);
   const short = total > overview.wallet_cents;
   const toggle = (code: string) => setPick((cur) => { const n = new Set(cur); n.has(code) ? n.delete(code) : n.add(code); return n; });
@@ -5420,11 +5624,20 @@ function PremiumShop({ overview, onClose, onBought }: { overview: Overview; onCl
             Each one copies a real computer: its graphics card, CPU, memory and Windows version. Yours to keep, on every computer you sign in to.
             Wallet balance: <b>{usd(overview.wallet_cents)}</b>.
           </p>
+          <div className="prem-filters">
+            <input className="prem-search" placeholder="Search device or graphics card…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <div className="prem-vendors">
+              {["all", "NVIDIA", "AMD", "Intel"].map((v) => (
+                <button key={v} type="button" className={`chip ${vendor === v ? "on" : ""}`} onClick={() => setVendor(v)}>{v === "all" ? "All" : v}</button>
+              ))}
+            </div>
+          </div>
+          {filtered.length === 0 && <p className="small muted" style={{ marginTop: 10 }}>No devices match that search.</p>}
           {cats.map((c) => (
             <div key={c}>
               <span className="lbl">{c}</span>
               <div className="prem-grid">
-                {items.filter((i) => i.category === c).map((i) => (
+                {filtered.filter((i) => i.category === c).map((i) => (
                   <div key={i.code} role="checkbox" aria-checked={i.owned || pick.has(i.code)} tabIndex={i.owned ? -1 : 0}
                     className={`prem-item ${i.owned ? "owned" : ""} ${pick.has(i.code) ? "on" : ""}`}
                     onClick={() => !i.owned && toggle(i.code)}
