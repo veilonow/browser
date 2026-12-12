@@ -80,8 +80,10 @@ fn verify_signed(key_spki_b64: &str, license: &str, device: &str) -> Result<Lice
     let key = VerifyingKey::from_public_key_der(&der).context("bad license key")?;
     let (payload_b64, sig_b64) = license.split_once('.').context("malformed license")?;
     let payload = b64url(payload_b64)?;
-    let sig = DerSignature::try_from(b64url(sig_b64)?.as_slice()).context("bad license signature")?;
-    key.verify(&payload, &sig).context("license signature does not match")?;
+    let sig =
+        DerSignature::try_from(b64url(sig_b64)?.as_slice()).context("bad license signature")?;
+    key.verify(&payload, &sig)
+        .context("license signature does not match")?;
     let lic: License = serde_json::from_slice(&payload).context("unreadable license")?;
     if lic.device != device {
         bail!("license belongs to another computer");
@@ -210,7 +212,11 @@ fn features_of(account: &Option<serde_json::Value>) -> Vec<String> {
         .as_ref()
         .and_then(|a| a.get("features"))
         .and_then(|f| f.as_array())
-        .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|v| v.as_str().map(String::from))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -230,7 +236,10 @@ async fn post(action: &str, body: serde_json::Value, token: Option<&str>) -> Res
         req = req.bearer_auth(t);
     }
     let resp = req.send().await.context("Could not reach veilonow.io")?;
-    let reply: ApiReply = resp.json().await.context("Unexpected reply from veilonow.io")?;
+    let reply: ApiReply = resp
+        .json()
+        .await
+        .context("Unexpected reply from veilonow.io")?;
     Ok(reply)
 }
 
@@ -255,14 +264,25 @@ pub async fn login(email: &str, password: &str) -> Result<AccountStatus> {
         bail!("Unexpected reply from veilonow.io");
     };
     // An account without a running plan still signs in; status() then offers the plans.
-    verify_signed(LICENSE_KEY_SPKI, &license, &f.device_id)?;
+    let lic = verify_signed(LICENSE_KEY_SPKI, &license, &f.device_id)?;
     f.token = Some(token);
     f.license = Some(license);
     f.features = features_of(&r.account);
     f.email_verified = verified_of(&r.account);
     f.notice = r.notice;
     save(&f)?;
+    // Point local storage at this account, fold in any pre-cloud profiles, and sync.
+    let _ = crate::store::set_active_account(Some(&lic.sub.to_string()));
+    let _ = crate::store::migrate_legacy_into_active();
+    let _ = sync_profiles().await;
     Ok(status())
+}
+
+/// Parse the account id (license `sub`) from a license string without verifying it.
+fn account_of(license: &str) -> Option<String> {
+    let payload = license.split_once('.')?.0;
+    let lic: License = serde_json::from_slice(&b64url(payload).ok()?).ok()?;
+    Some(lic.sub.to_string())
 }
 
 /// Fetches a fresh license. Network errors keep the stored one; a revoked session clears it.
@@ -271,7 +291,12 @@ pub async fn refresh() -> Result<AccountStatus> {
     let Some(token) = f.token.clone() else {
         return Ok(status());
     };
-    let r = post("status", serde_json::json!({ "token": token }), Some(&token)).await?;
+    let r = post(
+        "status",
+        serde_json::json!({ "token": token }),
+        Some(&token),
+    )
+    .await?;
     if r.signed_out {
         f.token = None;
         f.license = None;
@@ -279,13 +304,20 @@ pub async fn refresh() -> Result<AccountStatus> {
         f.email_verified = None;
         f.notice = None;
         save(&f)?;
+        let _ = crate::store::set_active_account(None);
     } else if let Some(l) = r.license {
+        let account = account_of(&l);
         f.license = Some(l);
         f.features = features_of(&r.account);
         f.email_verified = verified_of(&r.account);
         // The login notice is one-time; refresh clears it once the status is fresh.
         f.notice = None;
         save(&f)?;
+        if let Some(acct) = account {
+            let _ = crate::store::set_active_account(Some(&acct));
+            let _ = crate::store::migrate_legacy_into_active();
+            let _ = sync_profiles().await;
+        }
     } else if let Some(e) = r.error {
         bail!(e);
     }
@@ -314,7 +346,10 @@ pub async fn sync_veilo_proxies() -> Result<VeiloSync> {
         .send()
         .await
         .context("Could not reach veilonow.io")?;
-    let v: serde_json::Value = resp.json().await.context("Unexpected reply from veilonow.io")?;
+    let v: serde_json::Value = resp
+        .json()
+        .await
+        .context("Unexpected reply from veilonow.io")?;
     if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
         bail!(e.to_string());
     }
@@ -353,7 +388,10 @@ pub async fn sync_premium() -> Result<PremiumSync> {
         .send()
         .await
         .context("Could not reach veilonow.io")?;
-    let v: serde_json::Value = resp.json().await.context("Unexpected reply from veilonow.io")?;
+    let v: serde_json::Value = resp
+        .json()
+        .await
+        .context("Unexpected reply from veilonow.io")?;
     if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
         bail!(e.to_string());
     }
@@ -373,7 +411,10 @@ pub async fn sync_premium() -> Result<PremiumSync> {
         owned: owned.len(),
         available: v["available"].as_u64().unwrap_or(0),
         wallet_cents: v["wallet_cents"].as_i64().unwrap_or(0),
-        shop_url: v["shop_url"].as_str().unwrap_or("https://veilonow.io/fingerprints.php").to_string(),
+        shop_url: v["shop_url"]
+            .as_str()
+            .unwrap_or("https://veilonow.io/fingerprints.php")
+            .to_string(),
     })
 }
 
@@ -434,11 +475,67 @@ pub async fn buy_premium(codes: Vec<String>) -> Result<PremiumPurchase> {
 pub async fn logout() -> Result<AccountStatus> {
     let mut f = load();
     if let Some(token) = f.token.take() {
-        let _ = post("logout", serde_json::json!({ "token": token }), Some(&token)).await;
+        let _ = post(
+            "logout",
+            serde_json::json!({ "token": token }),
+            Some(&token),
+        )
+        .await;
     }
     f.license = None;
     save(&f)?;
+    // Signed out: stop showing this account's profiles (they stay under its folder).
+    let _ = crate::store::set_active_account(None);
     Ok(status())
+}
+
+/// Push every local profile (temporary ones excluded) and any queued deletions to the
+/// cloud, then clear the tombstones the cloud accepted. No-op when signed out.
+pub async fn push_local_profiles() -> Result<()> {
+    if crate::store::active_account().is_none() {
+        return Ok(());
+    }
+    let profiles = crate::profile::all_for_push()?;
+    let tombs = crate::store::tombstones()?;
+    if profiles.is_empty() && tombs.is_empty() {
+        return Ok(());
+    }
+    let payload: Vec<serde_json::Value> = profiles
+        .iter()
+        .map(|(id, data)| serde_json::json!({ "profile_id": id, "data": data }))
+        .collect();
+    authed(
+        "profiles_push",
+        serde_json::json!({ "profiles": payload, "deleted": tombs }),
+    )
+    .await?;
+    crate::store::clear_tombstones(&tombs)?;
+    Ok(())
+}
+
+/// Pull the account's profiles (server authoritative), apply cloud deletions, then push
+/// up any local-only profiles and queued deletions so the two sides converge.
+pub async fn sync_profiles() -> Result<()> {
+    if crate::store::active_account().is_none() {
+        return Ok(());
+    }
+    let v = authed("profiles_pull", serde_json::json!({})).await?;
+    if let Some(arr) = v.get("profiles").and_then(|p| p.as_array()) {
+        for e in arr {
+            let id = e.get("profile_id").and_then(|i| i.as_str()).unwrap_or("");
+            if id.is_empty() {
+                continue;
+            }
+            if e.get("deleted").and_then(|d| d.as_bool()).unwrap_or(false) {
+                let _ = crate::profile::delete_local(id);
+            } else if let Some(data) = e.get("data") {
+                if !data.is_null() {
+                    let _ = crate::profile::write_from_cloud(id, data);
+                }
+            }
+        }
+    }
+    push_local_profiles().await
 }
 
 #[cfg(test)]
@@ -454,7 +551,10 @@ mod tests {
     #[test]
     fn server_signed_license_verifies_and_parses() {
         let l = verify_with(TEST_KEY, TEST_LICENSE, "dev1", IAT + 60).unwrap();
-        assert_eq!((l.email.as_str(), l.plan.as_str(), l.profiles, l.exp), ("t@x.io", "Pro", 50, EXP));
+        assert_eq!(
+            (l.email.as_str(), l.plan.as_str(), l.profiles, l.exp),
+            ("t@x.io", "Pro", 50, EXP)
+        );
     }
 
     #[test]
@@ -483,7 +583,9 @@ mod tests {
 
     #[test]
     fn production_key_parses() {
-        let der = base64::engine::general_purpose::STANDARD.decode(LICENSE_KEY_SPKI).unwrap();
+        let der = base64::engine::general_purpose::STANDARD
+            .decode(LICENSE_KEY_SPKI)
+            .unwrap();
         VerifyingKey::from_public_key_der(&der).unwrap();
     }
 }

@@ -170,7 +170,7 @@ pub fn purge_temporary() -> Result<usize> {
             continue;
         };
         if stored.meta.temporary && !stored.meta.id.is_empty() {
-            let _ = delete(&stored.meta.id);
+            let _ = delete_local(&stored.meta.id);
             n += 1;
         }
     }
@@ -219,7 +219,16 @@ pub fn save_raw(stored: &mut StoredProfile) -> Result<()> {
     Ok(())
 }
 
+/// Permanently delete a profile and queue a cloud tombstone so the deletion roams
+/// to the account's other machines.
 pub fn delete(id: &str) -> Result<()> {
+    let _ = store::add_tombstone(id);
+    delete_local(id)
+}
+
+/// Remove a profile's files locally WITHOUT queueing a cloud tombstone. Used for
+/// ephemeral profiles and when applying a deletion that came from the cloud.
+pub fn delete_local(id: &str) -> Result<()> {
     let path = path_for(id)?;
     if path.exists() {
         fs::remove_file(path)?;
@@ -230,6 +239,52 @@ pub fn delete(id: &str) -> Result<()> {
         let _ = fs::remove_dir_all(udd);
     }
     Ok(())
+}
+
+/// Overwrite (or create) a local profile with the authoritative copy pulled from
+/// the cloud. `data` is the full StoredProfile JSON the app itself stores.
+pub fn write_from_cloud(id: &str, data: &serde_json::Value) -> Result<()> {
+    let path = path_for(id)?;
+    fs::write(path, serde_json::to_string_pretty(data)?)?;
+    Ok(())
+}
+
+/// Every stored profile to push to the cloud (temporary ones excluded), as
+/// (profile_id, raw JSON). Trash is included so it roams and still counts to the limit.
+pub fn all_for_push() -> Result<Vec<(String, serde_json::Value)>> {
+    let dir = store::profiles_dir()?;
+    let mut out = Vec::new();
+    for entry in fs::read_dir(&dir)? {
+        let entry = entry?;
+        if entry.path().extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(body) = fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let Ok(value): std::result::Result<serde_json::Value, _> = serde_json::from_str(&body)
+        else {
+            continue;
+        };
+        let meta = value.get("_meta");
+        if meta
+            .and_then(|m| m.get("temporary"))
+            .and_then(|t| t.as_bool())
+            .unwrap_or(false)
+        {
+            continue;
+        }
+        let id = meta
+            .and_then(|m| m.get("id"))
+            .and_then(|i| i.as_str())
+            .unwrap_or("")
+            .to_string();
+        if id.is_empty() {
+            continue;
+        }
+        out.push((id, value));
+    }
+    Ok(out)
 }
 
 /// Move a profile to the Trash: hidden from the main list but fully recoverable.
@@ -269,8 +324,18 @@ pub fn list_trash() -> Result<Vec<ProfileMeta>> {
         if stored.meta.deleted_at.is_none() {
             continue;
         }
-        let name = stored.config.get("name").and_then(|v| v.as_str()).unwrap_or("(unnamed)").to_string();
-        let notes = stored.config.get("notes").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let name = stored
+            .config
+            .get("name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("(unnamed)")
+            .to_string();
+        let notes = stored
+            .config
+            .get("notes")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
         out.push(ProfileMeta {
             id: stored.meta.id,
             name,
@@ -497,23 +562,51 @@ mod tests {
         sp.config.insert("name".into(), json!("Trash me"));
         save_raw(&mut sp).unwrap();
         let id = sp.meta.id.clone();
-        assert!(list_all().unwrap().iter().any(|p| p.id == id), "new profile should be listed");
+        assert!(
+            list_all().unwrap().iter().any(|p| p.id == id),
+            "new profile should be listed"
+        );
 
         soft_delete(&id).unwrap();
-        assert!(!list_all().unwrap().iter().any(|p| p.id == id), "trashed profile must leave the main list");
+        assert!(
+            !list_all().unwrap().iter().any(|p| p.id == id),
+            "trashed profile must leave the main list"
+        );
         let trashed = list_trash().unwrap();
-        let t = trashed.iter().find(|p| p.id == id).expect("profile should be in the trash");
-        assert!(t.deleted_at.is_some(), "trashed profile carries a deleted_at");
+        let t = trashed
+            .iter()
+            .find(|p| p.id == id)
+            .expect("profile should be in the trash");
+        assert!(
+            t.deleted_at.is_some(),
+            "trashed profile carries a deleted_at"
+        );
         assert!(load_raw(&id).is_ok(), "soft delete keeps the file on disk");
 
         restore(&id).unwrap();
-        assert!(list_all().unwrap().iter().any(|p| p.id == id), "restore returns the profile to the main list");
-        assert!(!list_trash().unwrap().iter().any(|p| p.id == id), "restored profile leaves the trash");
+        assert!(
+            list_all().unwrap().iter().any(|p| p.id == id),
+            "restore returns the profile to the main list"
+        );
+        assert!(
+            !list_trash().unwrap().iter().any(|p| p.id == id),
+            "restored profile leaves the trash"
+        );
 
         soft_delete(&id).unwrap();
-        assert_eq!(empty_trash().unwrap(), 1, "empty_trash removes the one trashed profile");
-        assert!(load_raw(&id).is_err(), "emptying the trash wipes the file for good");
-        assert!(list_trash().unwrap().is_empty(), "trash is empty afterwards");
+        assert_eq!(
+            empty_trash().unwrap(),
+            1,
+            "empty_trash removes the one trashed profile"
+        );
+        assert!(
+            load_raw(&id).is_err(),
+            "emptying the trash wipes the file for good"
+        );
+        assert!(
+            list_trash().unwrap().is_empty(),
+            "trash is empty afterwards"
+        );
 
         std::env::remove_var("VEILO_QA_CONFIG_ROOT");
         let _ = std::fs::remove_dir_all(&root);
@@ -539,10 +632,18 @@ mod tests {
 
         soft_delete(&ids[0]).unwrap();
         assert_eq!(list_all().unwrap().len(), 2, "trash leaves the main list");
-        assert_eq!(count_for_limit().unwrap(), 3, "but the trashed one still counts against the limit");
+        assert_eq!(
+            count_for_limit().unwrap(),
+            3,
+            "but the trashed one still counts against the limit"
+        );
 
         empty_trash().unwrap();
-        assert_eq!(count_for_limit().unwrap(), 2, "only a permanent delete frees a slot");
+        assert_eq!(
+            count_for_limit().unwrap(),
+            2,
+            "only a permanent delete frees a slot"
+        );
 
         std::env::remove_var("VEILO_QA_CONFIG_ROOT");
         let _ = std::fs::remove_dir_all(&root);

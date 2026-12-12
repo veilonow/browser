@@ -6,30 +6,30 @@ mod api;
 mod cookies;
 #[cfg(windows)]
 mod dpapi;
+mod engine;
+mod extensions;
 mod fingerprints;
 mod firefox;
 mod gpu_override;
-mod mitm;
-mod mobile;
-mod vphone;
 mod launch;
 mod license;
 mod machine_id;
 mod mcp_setup;
+mod mitm;
+mod mobile;
 mod process;
 mod profile;
-mod engine;
 mod proxy;
 mod relay;
-mod traffic;
-mod tunnel;
-mod updater;
-mod xray;
 mod runtime;
 mod settings;
 mod store;
-mod extensions;
+mod traffic;
+mod tunnel;
+mod updater;
+mod vphone;
 mod warmup;
+mod xray;
 
 use serde_json::Value;
 
@@ -260,7 +260,9 @@ fn host_ram_bucket_gb() -> u32 {
 pub(crate) fn randomize_hardware(payload: &mut serde_json::Map<String, Value>) {
     // A preset can pin exact hardware (premium devices) or the Mac model it describes.
     if let (Some(c), Some(m)) = (
-        payload.get("pin").and_then(|p| p["hardware_concurrency"].as_u64()),
+        payload
+            .get("pin")
+            .and_then(|p| p["hardware_concurrency"].as_u64()),
         payload.get("pin").and_then(|p| p["device_memory"].as_u64()),
     ) {
         if let Some(nav) = payload.get_mut("navigator").and_then(|v| v.as_object_mut()) {
@@ -269,10 +271,19 @@ pub(crate) fn randomize_hardware(payload: &mut serde_json::Map<String, Value>) {
         }
         return;
     }
-    let pinned_model = payload.get("pin").and_then(|p| p["model"].as_str()).map(String::from);
-    let model_id = pinned_model.or_else(|| {
-        payload.get("_meta").and_then(|m| m.get("gpu_preset_id")).and_then(|v| v.as_str()).map(String::from)
-    }).unwrap_or_default();
+    let pinned_model = payload
+        .get("pin")
+        .and_then(|p| p["model"].as_str())
+        .map(String::from);
+    let model_id = pinned_model
+        .or_else(|| {
+            payload
+                .get("_meta")
+                .and_then(|m| m.get("gpu_preset_id"))
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        })
+        .unwrap_or_default();
     let model = model_id.as_str();
     let platform = payload
         .get("navigator")
@@ -452,7 +463,10 @@ pub fn save_profile_core(
 ) -> Result<profile::ProfileMeta, String> {
     let mut payload = payload;
     if let Some(obj) = payload.as_object_mut() {
-        let blank = obj.get("name").and_then(|v| v.as_str()).is_none_or(|s| s.trim().is_empty());
+        let blank = obj
+            .get("name")
+            .and_then(|v| v.as_str())
+            .is_none_or(|s| s.trim().is_empty());
         if blank {
             let taken: Vec<String> = profile::list_all()
                 .map(|l| l.into_iter().map(|p| p.name).collect())
@@ -476,6 +490,7 @@ pub fn save_profile_core(
     let mut stored: profile::StoredProfile =
         serde_json::from_value(payload).map_err(|e| e.to_string())?;
     profile::save_raw(&mut stored).map_err(|e| e.to_string())?;
+    schedule_profile_push();
     let name = stored
         .config
         .get("name")
@@ -502,10 +517,21 @@ pub fn save_profile_core(
     })
 }
 
+/// Push the account's profiles (and queued deletions) to the cloud in the background,
+/// so a change made on this machine reaches the account's other machines. Best-effort:
+/// failures are retried by the next pull-and-push on refresh or sign-in.
+fn schedule_profile_push() {
+    tauri::async_runtime::spawn(async {
+        let _ = license::push_local_profiles().await;
+    });
+}
+
 #[tauri::command]
 fn profile_delete(id: String) -> Result<(), String> {
     // Soft-delete to the Trash so it can be restored; permanent wipe is a separate command.
-    profile::soft_delete(&id).map_err(|e| e.to_string())
+    profile::soft_delete(&id).map_err(|e| e.to_string())?;
+    schedule_profile_push();
+    Ok(())
 }
 
 #[tauri::command]
@@ -515,17 +541,23 @@ fn profile_list_trash() -> Result<Vec<profile::ProfileMeta>, String> {
 
 #[tauri::command]
 fn profile_restore(id: String) -> Result<(), String> {
-    profile::restore(&id).map_err(|e| e.to_string())
+    profile::restore(&id).map_err(|e| e.to_string())?;
+    schedule_profile_push();
+    Ok(())
 }
 
 #[tauri::command]
 fn profile_delete_permanent(id: String) -> Result<(), String> {
-    profile::delete(&id).map_err(|e| e.to_string())
+    profile::delete(&id).map_err(|e| e.to_string())?;
+    schedule_profile_push();
+    Ok(())
 }
 
 #[tauri::command]
 fn profile_empty_trash() -> Result<usize, String> {
-    profile::empty_trash().map_err(|e| e.to_string())
+    let n = profile::empty_trash().map_err(|e| e.to_string())?;
+    schedule_profile_push();
+    Ok(n)
 }
 
 /// The hardware-bound device id (a non-reversible salted hash) shown to the user.
@@ -539,12 +571,16 @@ fn device_id() -> String {
 fn profile_bind_proxy(profile_id: String, proxy_id: Option<String>) -> Result<(), String> {
     let mut p = profile::load_raw(&profile_id).map_err(|e| e.to_string())?;
     p.meta.proxy_id = proxy_id;
-    profile::save_raw(&mut p).map_err(|e| e.to_string())
+    profile::save_raw(&mut p).map_err(|e| e.to_string())?;
+    schedule_profile_push();
+    Ok(())
 }
 
 #[tauri::command]
 fn profile_clone(id: String) -> Result<profile::ProfileMeta, String> {
-    profile::clone_profile(&id).map_err(|e| e.to_string())
+    let meta = profile::clone_profile(&id).map_err(|e| e.to_string())?;
+    schedule_profile_push();
+    Ok(meta)
 }
 
 /// Import profiles verbatim under fresh ids; returns the count.
@@ -597,24 +633,32 @@ fn clipboard_read(app: tauri::AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 fn profile_set_pin(id: String, pinned: bool) -> Result<(), String> {
-    profile::set_pin(&id, pinned).map_err(|e| e.to_string())
+    profile::set_pin(&id, pinned).map_err(|e| e.to_string())?;
+    schedule_profile_push();
+    Ok(())
 }
 
 #[tauri::command]
 fn profile_set_folder(id: String, folder: String) -> Result<(), String> {
-    profile::set_folder(&id, &folder).map_err(|e| e.to_string())
+    profile::set_folder(&id, &folder).map_err(|e| e.to_string())?;
+    schedule_profile_push();
+    Ok(())
 }
 
 /// Rename folder (retag profiles); returns count.
 #[tauri::command]
 fn folder_rename(old: String, new: String) -> Result<usize, String> {
-    profile::rename_folder(&old, &new).map_err(|e| e.to_string())
+    let n = profile::rename_folder(&old, &new).map_err(|e| e.to_string())?;
+    schedule_profile_push();
+    Ok(n)
 }
 
 /// Delete folder; `delete_profiles` true → remove, false → unfile.
 #[tauri::command]
 fn folder_delete(folder: String, delete_profiles: bool) -> Result<usize, String> {
-    profile::delete_folder(&folder, delete_profiles).map_err(|e| e.to_string())
+    let n = profile::delete_folder(&folder, delete_profiles).map_err(|e| e.to_string())?;
+    schedule_profile_push();
+    Ok(n)
 }
 
 /// Host OS in fingerprint-library vocabulary (macOS/Windows/Linux).
@@ -912,7 +956,9 @@ async fn extensions_install() -> Result<serde_json::Value, String> {
 /// carries real history and cookies before first use.
 #[tauri::command]
 async fn profile_warmup(profile_id: String) -> Result<warmup::WarmupReport, String> {
-    warmup::warm_up(&profile_id).await.map_err(|e| format!("{e:#}"))
+    warmup::warm_up(&profile_id)
+        .await
+        .map_err(|e| format!("{e:#}"))
 }
 
 // ---- Traffic inspector (beta) ----
@@ -931,11 +977,16 @@ async fn traffic_open(profile_id: String) -> Result<(), String> {
             .cdp
             .ok_or("The browser started but didn't open its inspector port. Try again.")?,
     };
-    traffic::attach(&profile_id, &cdp.web_socket_debugger_url).await.map(|_| ()).map_err(|e| format!("{e:#}"))
+    traffic::attach(&profile_id, &cdp.web_socket_debugger_url)
+        .await
+        .map(|_| ())
+        .map_err(|e| format!("{e:#}"))
 }
 
 fn inspector(profile_id: &str) -> Result<std::sync::Arc<traffic::Inspector>, String> {
-    traffic::get(profile_id).ok_or_else(|| "The inspector isn't attached to this profile. Open it from Traffic.".to_string())
+    traffic::get(profile_id).ok_or_else(|| {
+        "The inspector isn't attached to this profile. Open it from Traffic.".to_string()
+    })
 }
 
 #[tauri::command]
@@ -947,18 +998,25 @@ async fn traffic_close(profile_id: String) {
 fn traffic_rows(profile_id: String, since_rev: u64, generation: u64) -> Value {
     match traffic::get(&profile_id) {
         Some(i) => i.rows(since_rev, generation),
-        None => serde_json::json!({ "alive": false, "rows": [], "paused": [], "rev": 0, "generation": 0, "reset": false }),
+        None => {
+            serde_json::json!({ "alive": false, "rows": [], "paused": [], "rev": 0, "generation": 0, "reset": false })
+        }
     }
 }
 
 #[tauri::command]
 fn traffic_entry(profile_id: String, id: u64) -> Result<traffic::Entry, String> {
-    inspector(&profile_id)?.entry(id).ok_or_else(|| "That request is no longer in the list.".to_string())
+    inspector(&profile_id)?
+        .entry(id)
+        .ok_or_else(|| "That request is no longer in the list.".to_string())
 }
 
 #[tauri::command]
 async fn traffic_body(profile_id: String, id: u64) -> Result<Value, String> {
-    let (body, base64) = inspector(&profile_id)?.body(id).await.map_err(|e| format!("{e:#}"))?;
+    let (body, base64) = inspector(&profile_id)?
+        .body(id)
+        .await
+        .map_err(|e| format!("{e:#}"))?;
     Ok(serde_json::json!({ "body": body, "base64": base64 }))
 }
 
@@ -969,18 +1027,34 @@ fn traffic_clear(profile_id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn traffic_set_intercept(profile_id: String, cfg: traffic::InterceptCfg) -> Result<(), String> {
-    inspector(&profile_id)?.set_intercept(cfg).await.map_err(|e| format!("{e:#}"))
+async fn traffic_set_intercept(
+    profile_id: String,
+    cfg: traffic::InterceptCfg,
+) -> Result<(), String> {
+    inspector(&profile_id)?
+        .set_intercept(cfg)
+        .await
+        .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
-async fn traffic_forward(profile_id: String, id: u64, edit: Option<traffic::Edit>) -> Result<(), String> {
-    inspector(&profile_id)?.forward(id, edit).await.map_err(|e| format!("{e:#}"))
+async fn traffic_forward(
+    profile_id: String,
+    id: u64,
+    edit: Option<traffic::Edit>,
+) -> Result<(), String> {
+    inspector(&profile_id)?
+        .forward(id, edit)
+        .await
+        .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
 async fn traffic_drop(profile_id: String, id: u64) -> Result<(), String> {
-    inspector(&profile_id)?.drop_request(id).await.map_err(|e| format!("{e:#}"))
+    inspector(&profile_id)?
+        .drop_request(id)
+        .await
+        .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -992,8 +1066,15 @@ async fn traffic_forward_all(profile_id: String) -> Result<(), String> {
 #[tauri::command]
 fn traffic_export_har(profile_id: String, path: String) -> Result<usize, String> {
     let har = inspector(&profile_id)?.har();
-    let n = har["log"]["entries"].as_array().map(|a| a.len()).unwrap_or(0);
-    std::fs::write(&path, serde_json::to_vec_pretty(&har).map_err(|e| e.to_string())?).map_err(|e| format!("Can't save {path}: {e}"))?;
+    let n = har["log"]["entries"]
+        .as_array()
+        .map(|a| a.len())
+        .unwrap_or(0);
+    std::fs::write(
+        &path,
+        serde_json::to_vec_pretty(&har).map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| format!("Can't save {path}: {e}"))?;
     Ok(n)
 }
 
@@ -1084,7 +1165,9 @@ fn account_status() -> license::AccountStatus {
 
 #[tauri::command]
 async fn account_login(email: String, password: String) -> Result<license::AccountStatus, String> {
-    let status = license::login(email.trim(), &password).await.map_err(|e| format!("{e:#}"))?;
+    let status = license::login(email.trim(), &password)
+        .await
+        .map_err(|e| format!("{e:#}"))?;
     sync_veilo_quietly().await;
     Ok(status)
 }
@@ -1104,12 +1187,16 @@ async fn account_refresh() -> Result<license::AccountStatus, String> {
 
 #[tauri::command]
 async fn account_resend_verification() -> Result<(), String> {
-    license::resend_verification().await.map_err(|e| format!("{e:#}"))
+    license::resend_verification()
+        .await
+        .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
 async fn account_veilo_proxies() -> Result<license::VeiloSync, String> {
-    license::sync_veilo_proxies().await.map_err(|e| format!("{e:#}"))
+    license::sync_veilo_proxies()
+        .await
+        .map_err(|e| format!("{e:#}"))
 }
 
 #[tauri::command]
@@ -1124,7 +1211,9 @@ async fn account_overview() -> Result<serde_json::Value, String> {
 
 #[tauri::command]
 async fn account_buy_premium(codes: Vec<String>) -> Result<license::PremiumPurchase, String> {
-    license::buy_premium(codes).await.map_err(|e| format!("{e:#}"))
+    license::buy_premium(codes)
+        .await
+        .map_err(|e| format!("{e:#}"))
 }
 
 /// Everything the iPhone (beta) page shows: install, requirements, the phone list.
@@ -1346,7 +1435,8 @@ pub fn run() {
                     } else {
                         sync_veilo_quietly().await;
                     }
-                    tokio::time::sleep(std::time::Duration::from_secs(license::REFRESH_EVERY_SECS)).await;
+                    tokio::time::sleep(std::time::Duration::from_secs(license::REFRESH_EVERY_SECS))
+                        .await;
                 }
             });
 
@@ -1392,7 +1482,11 @@ mod naming_tests {
 
     #[test]
     fn picks_lowest_free_number() {
-        let taken = vec!["Profile 1".to_string(), "profile 3".to_string(), "shop".to_string()];
+        let taken = vec![
+            "Profile 1".to_string(),
+            "profile 3".to_string(),
+            "shop".to_string(),
+        ];
         assert_eq!(next_profile_name(&taken), "Profile 2");
         assert_eq!(next_profile_name(&[]), "Profile 1");
     }
@@ -1407,11 +1501,20 @@ mod pin_tests {
         let mut p = serde_json::json!({
             "navigator": { "platform": "Windows" },
             "pin": { "platform_version": "10.0.0", "hardware_concurrency": 12, "device_memory": 16 }
-        }).as_object().unwrap().clone();
+        })
+        .as_object()
+        .unwrap()
+        .clone();
         randomize_platform_version(&mut p);
         randomize_hardware(&mut p);
         assert_eq!(p["navigator"]["platform_version"], "10.0.0");
-        assert_eq!((p["navigator"]["hardware_concurrency"].as_u64(), p["navigator"]["device_memory"].as_u64()), (Some(12), Some(16)));
+        assert_eq!(
+            (
+                p["navigator"]["hardware_concurrency"].as_u64(),
+                p["navigator"]["device_memory"].as_u64()
+            ),
+            (Some(12), Some(16))
+        );
 
         for _ in 0..50 {
             let mut w = serde_json::json!({ "navigator": { "platform": "Windows" }, "pin": { "os": "win11" } })
