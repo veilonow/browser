@@ -2879,6 +2879,11 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .prem-item input { grid-row: span 2; pointer-events: none; }
 .prem-item.on { border-color: var(--accent); background: var(--accent-dim); }
 .prem-item.owned { opacity: .55; cursor: default; }
+.prem-filters { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+.prem-search { flex: 1 1 220px; min-width: 180px; padding: 7px 11px; border: 1px solid var(--bd-2); border-radius: var(--radius-sm); background: var(--bg-2); color: var(--tx-1); font-size: 13px; }
+.prem-vendors { display: flex; gap: 6px; flex-wrap: wrap; }
+.prem-vendors .chip { font-size: 12px; padding: 5px 12px; border-radius: 99px; border: 1px solid var(--bd-2); background: transparent; color: var(--tx-3); cursor: pointer; }
+.prem-vendors .chip.on { color: var(--accent-hi); background: var(--accent-dim); border-color: var(--accent); }
 .prem-name { font-size: 13px; color: var(--tx-1); }
 .prem-meta { grid-column: 2; font-size: 11px; color: var(--tx-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prem-price { grid-row: 1 / span 2; grid-column: 3; font-size: 13px; font-weight: 600; color: var(--accent-hi); }

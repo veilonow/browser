@@ -5587,7 +5587,15 @@ function PremiumShop({ overview, onClose, onBought }: { overview: Overview; onCl
   const [pick, setPick] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const items = overview.premium.catalog;
-  const cats = Array.from(new Set(items.map((i) => i.category)));
+  const [q, setQ] = useState("");
+  const [vendor, setVendor] = useState("all");
+  const vendorOf = (g: string) => /nvidia/i.test(g) ? "NVIDIA" : /radeon|\bamd\b/i.test(g) ? "AMD" : /intel/i.test(g) ? "Intel" : /apple/i.test(g) ? "Apple" : "Other";
+  const filtered = items.filter((i) => {
+    if (vendor !== "all" && vendorOf(i.gpu) !== vendor) return false;
+    const t = q.trim().toLowerCase();
+    return !t || i.name.toLowerCase().includes(t) || i.gpu.toLowerCase().includes(t) || i.category.toLowerCase().includes(t);
+  });
+  const cats = Array.from(new Set(filtered.map((i) => i.category)));
   const total = items.filter((i) => pick.has(i.code)).reduce((s, i) => s + i.price_cents, 0);
   const short = total > overview.wallet_cents;
   const toggle = (code: string) => setPick((cur) => { const n = new Set(cur); n.has(code) ? n.delete(code) : n.add(code); return n; });
@@ -5616,11 +5624,20 @@ function PremiumShop({ overview, onClose, onBought }: { overview: Overview; onCl
             Each one copies a real computer: its graphics card, CPU, memory and Windows version. Yours to keep, on every computer you sign in to.
             Wallet balance: <b>{usd(overview.wallet_cents)}</b>.
           </p>
+          <div className="prem-filters">
+            <input className="prem-search" placeholder="Search device or graphics card…" value={q} onChange={(e) => setQ(e.target.value)} />
+            <div className="prem-vendors">
+              {["all", "NVIDIA", "AMD", "Intel"].map((v) => (
+                <button key={v} type="button" className={`chip ${vendor === v ? "on" : ""}`} onClick={() => setVendor(v)}>{v === "all" ? "All" : v}</button>
+              ))}
+            </div>
+          </div>
+          {filtered.length === 0 && <p className="small muted" style={{ marginTop: 10 }}>No devices match that search.</p>}
           {cats.map((c) => (
             <div key={c}>
               <span className="lbl">{c}</span>
               <div className="prem-grid">
-                {items.filter((i) => i.category === c).map((i) => (
+                {filtered.filter((i) => i.category === c).map((i) => (
                   <div key={i.code} role="checkbox" aria-checked={i.owned || pick.has(i.code)} tabIndex={i.owned ? -1 : 0}
                     className={`prem-item ${i.owned ? "owned" : ""} ${pick.has(i.code) ? "on" : ""}`}
                     onClick={() => !i.owned && toggle(i.code)}

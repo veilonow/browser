@@ -12,7 +12,9 @@ if (!SECRET) {
 }
 
 const FRIENDLY = { windows: "Windows", mac: "macOS", linux: "Linux", android: "Android" };
-const CATEGORY = { windows: "Generated · Windows PCs", mac: "Generated · Macs", linux: "Generated · Linux PCs", android: "Generated · Android" };
+// Generated premium devices (discrete-GPU Windows desktops) blend into the real catalog
+// rather than sitting in a "Generated" bucket that reads as machine-made.
+const CATEGORY = { windows: "Desktops", mac: "Desktops", linux: "Desktops", android: "Desktops" };
 const HUE = { windows: "#6aa6ff", mac: "#b58bff", linux: "#ffcf6a", android: "#5fd0a0" };
 
 const batch = JSON.parse(readFileSync("sample_batch.json", "utf8")).filter((o) => o._validation.passed);
