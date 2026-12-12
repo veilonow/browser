@@ -966,8 +966,8 @@ async fn extensions_install() -> Result<serde_json::Value, String> {
 /// Run a short headless warm-up of the profile through everyday sites so it
 /// carries real history and cookies before first use.
 #[tauri::command]
-async fn profile_warmup(profile_id: String) -> Result<warmup::WarmupReport, String> {
-    warmup::warm_up(&profile_id)
+async fn profile_warmup(app: tauri::AppHandle, profile_id: String) -> Result<warmup::WarmupReport, String> {
+    warmup::warm_up(&app, &profile_id)
         .await
         .map_err(|e| format!("{e:#}"))
 }

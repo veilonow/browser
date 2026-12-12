@@ -383,6 +383,123 @@ const ANDROID_TEMPLATES: AndroidTemplate[] = [
     source: "docker-android",
     notes: "Reference device name from docker-android; MVP creates a ReDroid-compatible instance.",
   },
+  {
+    id: "veilo-redroid-14",
+    label: "Veilo ReDroid 14",
+    vendor: "Veilo",
+    codename: "default-redroid-14",
+    androidVersion: "14",
+    runtime: "redroid",
+    image: "redroid/redroid:14.0.0-latest",
+    deviceType: "phone",
+    screen: "1080x2400",
+    source: "Veilo",
+    notes: "Latest Android 14 default for the fake runtime and Linux ReDroid host.",
+  },
+  {
+    id: "veilo-tablet-redroid-13",
+    label: "Veilo Tablet (ReDroid 13)",
+    vendor: "Veilo",
+    codename: "tablet-redroid-13",
+    androidVersion: "13",
+    runtime: "redroid",
+    image: "redroid/redroid:13.0.0-latest",
+    deviceType: "tablet",
+    screen: "1600x2560",
+    source: "Veilo",
+    notes: "Tablet-form metadata (larger screen) for app testing on bigger layouts.",
+  },
+  {
+    id: "xiaomi-garnet-u",
+    label: "Redmi Note 13 Pro",
+    vendor: "Xiaomi",
+    codename: "garnet",
+    androidVersion: "U",
+    runtime: "redroid",
+    image: "redroid/redroid:13.0.0-latest",
+    deviceType: "phone",
+    screen: "1220x2712",
+    source: "MiCode",
+    notes: "Device metadata only; runtime remains ReDroid.",
+  },
+  {
+    id: "xiaomi-fuxi-u",
+    label: "Xiaomi 13",
+    vendor: "Xiaomi",
+    codename: "fuxi",
+    androidVersion: "U",
+    runtime: "redroid",
+    image: "redroid/redroid:13.0.0-latest",
+    deviceType: "phone",
+    screen: "1080x2400",
+    source: "MiCode",
+    notes: "Device metadata only; no Xiaomi kernel source is bundled or used.",
+  },
+  {
+    id: "xiaomi-marble-u",
+    label: "POCO F5",
+    vendor: "Xiaomi",
+    codename: "marble",
+    androidVersion: "U",
+    runtime: "redroid",
+    image: "redroid/redroid:13.0.0-latest",
+    deviceType: "phone",
+    screen: "1080x2400",
+    source: "MiCode",
+    notes: "Codename metadata inspired by the Xiaomi index; runtime remains ReDroid.",
+  },
+  {
+    id: "docker-android-pixel-7",
+    label: "Pixel 7",
+    vendor: "Google",
+    codename: "panther",
+    androidVersion: "13",
+    runtime: "docker-android",
+    image: "redroid/redroid:13.0.0-latest",
+    deviceType: "phone",
+    screen: "1080x2400",
+    source: "docker-android",
+    notes: "Reference device name from docker-android; MVP creates a ReDroid-compatible instance.",
+  },
+  {
+    id: "docker-android-pixel-8-pro",
+    label: "Pixel 8 Pro",
+    vendor: "Google",
+    codename: "husky",
+    androidVersion: "14",
+    runtime: "docker-android",
+    image: "redroid/redroid:14.0.0-latest",
+    deviceType: "phone",
+    screen: "1344x2992",
+    source: "docker-android",
+    notes: "Reference device name from docker-android; MVP creates a ReDroid-compatible instance.",
+  },
+  {
+    id: "docker-android-galaxy-s22",
+    label: "Samsung Galaxy S22",
+    vendor: "Samsung",
+    codename: "galaxy-s22",
+    androidVersion: "13",
+    runtime: "docker-android",
+    image: "redroid/redroid:13.0.0-latest",
+    deviceType: "phone",
+    screen: "1080x2340",
+    source: "docker-android",
+    notes: "Reference device name from docker-android; MVP creates a ReDroid-compatible instance.",
+  },
+  {
+    id: "docker-android-oneplus-11",
+    label: "OnePlus 11",
+    vendor: "OnePlus",
+    codename: "oneplus-11",
+    androidVersion: "13",
+    runtime: "docker-android",
+    image: "redroid/redroid:13.0.0-latest",
+    deviceType: "phone",
+    screen: "1440x3216",
+    source: "docker-android",
+    notes: "Reference device name from docker-android; MVP creates a ReDroid-compatible instance.",
+  },
 ];
 
 const ANDROID_DEFAULT_TEMPLATE = ANDROID_TEMPLATES[0];
@@ -814,6 +931,7 @@ export default function App() {
             {section === "trash" && <TrashView />}
           </main>
           <ToastHost />
+          <WarmupHost />
           <EngineDownloadHost />
           <ConfirmHost />
         </div>
@@ -1049,6 +1167,11 @@ const IconFlame = () => (
 /// Inline-SVG icon set; stroke-based at 14x14, inherits color, `size` override.
 type IconProps = { size?: number; className?: string };
 const Icon = {
+  Shuffle: ({ size = 13, className }: IconProps) => (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className}>
+      <path d="M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/>
+    </svg>
+  ),
   Pin: ({ size = 13, className }: IconProps) => (
     // Upright thumbtack (Lucide "pin").
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className}>
@@ -5421,6 +5544,21 @@ type PremiumItem = { code: string; name: string; category: string; browser: stri
 
 const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 const gb = (b: number) => `${(b / 1e9).toFixed(b >= 1e10 ? 1 : 2)} GB`;
+// Everyday sites a real person visits; the warm-up button fills a shuffled handful
+// so each profile builds a plausible history/cookie trail before first use.
+const POPULAR_SITES = [
+  "https://www.wikipedia.org", "https://www.yahoo.com", "https://www.aol.com", "https://www.cnn.com",
+  "https://www.bbc.com", "https://www.reddit.com", "https://www.youtube.com", "https://www.amazon.com",
+  "https://www.nytimes.com", "https://www.ebay.com", "https://www.imdb.com", "https://www.weather.com",
+  "https://www.microsoft.com", "https://www.apple.com", "https://www.espn.com", "https://www.forbes.com",
+  "https://www.bing.com", "https://www.pinterest.com", "https://www.linkedin.com", "https://www.quora.com",
+];
+function randomPopularSites(n: number): string[] {
+  const a = [...POPULAR_SITES];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, n);
+}
+
 const daysLeft = (secs: number) => { const d = Math.max(1, Math.ceil(secs / 86400)); return `${d} day${d === 1 ? "" : "s"} left`; };
 const day = (secs: number) => new Date(secs * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 
@@ -6006,6 +6144,28 @@ function ExtensionsView() {
   );
 }
 
+/** Live corner overlay showing which page a warm-up is on, driven by backend events. */
+function WarmupHost() {
+  const [p, setP] = useState<{ url: string; index: number; total: number } | null>(null);
+  useEffect(() => {
+    const un = listen<{ url: string; index: number; total: number }>("warmup:progress", (e) => {
+      setP({ url: e.payload.url, index: e.payload.index, total: e.payload.total });
+      if (e.payload.index >= e.payload.total) window.setTimeout(() => setP(null), 2600);
+    });
+    return () => { un.then((f) => f()); };
+  }, []);
+  if (!p) return null;
+  return (
+    <div className="warmup-host">
+      <span className="warmup-host-dot" />
+      <div className="warmup-host-body">
+        <div className="warmup-host-title">Warming up · {p.index}/{p.total}</div>
+        <div className="warmup-host-url mono">{p.url.replace(/^https?:\/\//, "")}</div>
+      </div>
+    </div>
+  );
+}
+
 function WarmupView() {
   const [s, setS] = useState<Settings | null>(null);
   useEffect(() => { invoke<Settings>("settings_get").then(setS); }, []);
@@ -6023,12 +6183,18 @@ function WarmupView() {
           <p className="muted small" style={{ marginBottom: 10 }}>Right-click a profile and choose <strong>Warm up</strong> to run a quick headless session through everyday sites, so the profile carries real history and cookies before you use it. Leave the sites box empty to use the built-in list.</p>
           <label>
             <span className="lbl">Seconds on each page</span>
-            <input type="number" min={2} max={30} value={s.warmup_dwell_secs || 6}
-              onChange={(e) => setS({ ...s, warmup_dwell_secs: Number(e.target.value) || 6 })} />
+            <input type="number" min={2} max={30} value={s.warmup_dwell_secs || 8}
+              onChange={(e) => setS({ ...s, warmup_dwell_secs: Number(e.target.value) || 8 })} />
           </label>
           <label style={{ marginTop: 10, display: "block" }}>
-            <span className="lbl">Sites (one per line, optional)</span>
-            <textarea className="mono" rows={5} spellCheck={false}
+            <div className="warmup-sites-head">
+              <span className="lbl">Sites (one per line, optional)</span>
+              <button className="btn-ghost btn-sm" type="button"
+                onClick={() => setS({ ...s, warmup_sites: randomPopularSites(8) })}>
+                <Icon.Shuffle /> Fill with popular sites
+              </button>
+            </div>
+            <textarea className="mono" rows={6} spellCheck={false}
               value={(s.warmup_sites ?? []).join("\n")}
               onChange={(e) => setS({ ...s, warmup_sites: e.target.value.split(/\s+/).map((x) => x.trim()).filter(Boolean) })} />
           </label>
