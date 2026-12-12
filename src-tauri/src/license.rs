@@ -452,6 +452,33 @@ pub async fn resend_verification() -> Result<()> {
     Ok(())
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct FpGate {
+    pub allowed: bool,
+    pub trial: bool,
+    pub used: u32,
+    pub limit: u32,
+}
+
+/// Whether a trial account may run another free fingerprint today. Fails open:
+/// a signed-out account or any network error returns allowed, so launches never
+/// break on a blip; only a definite trial-over-limit reply blocks.
+pub async fn fp_gate(fingerprint_id: &str) -> FpGate {
+    let open = FpGate { allowed: true, trial: false, used: 0, limit: 0 };
+    if load().token.is_none() {
+        return open;
+    }
+    match authed("fp_use", serde_json::json!({ "fingerprint_id": fingerprint_id })).await {
+        Ok(v) => FpGate {
+            allowed: v.get("allowed").and_then(|b| b.as_bool()).unwrap_or(true),
+            trial: v.get("trial").and_then(|b| b.as_bool()).unwrap_or(false),
+            used: v.get("used").and_then(|n| n.as_u64()).unwrap_or(0) as u32,
+            limit: v.get("limit").and_then(|n| n.as_u64()).unwrap_or(0) as u32,
+        },
+        Err(_) => open,
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct PremiumPurchase {
     pub bought: usize,

@@ -933,6 +933,17 @@ fn proxy_bulk_save(entries: Vec<proxy::ProxyEntry>) -> Result<usize, String> {
 
 #[tauri::command]
 async fn launch(profile_id: String) -> Result<u32, String> {
+    // Trial daily cap: a free preset counts the first time its profile runs. Premium
+    // presets never count. fp_gate fails open, so a blip never blocks a launch.
+    if let Ok(stored) = profile::load_raw(&profile_id) {
+        let fp = stored.meta.gpu_preset_id.unwrap_or_default();
+        if !fp.is_empty() && !fp.starts_with("premium-") {
+            let gate = license::fp_gate(&fp).await;
+            if gate.trial && !gate.allowed {
+                return Err(format!("TRIAL_FP_LIMIT:{}", gate.limit));
+            }
+        }
+    }
     // UI launches: no CDP, headed.
     launch::launch_profile(&profile_id, false, false)
         .await

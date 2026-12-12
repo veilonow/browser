@@ -1360,7 +1360,19 @@ function BrowsersView() {
       // Don't optimistically flip `running` here; the 2s poll above picks
       // up the new child immediately and anchors the uptime clock.
     } catch (e) {
-      toast.err(String(e));
+      const msg = String(e);
+      const limit = msg.match(/TRIAL_FP_LIMIT:(\d+)/);
+      if (limit) {
+        if ((await confirmModal({
+          title: "Daily free-fingerprint limit reached",
+          message: `Trial accounts can run ${limit[1]} free fingerprints per day. Upgrade to a plan for unlimited fingerprints and profiles.`,
+          buttons: [{ label: "Later", value: false }, { label: "See plans", value: true, primary: true }],
+        })) === true) {
+          openUrl("https://veilonow.io/browser.php#pricing").catch(() => {});
+        }
+      } else {
+        toast.err(msg);
+      }
     } finally {
       setStartBusy((s) => {
         const n = new Set(s);
