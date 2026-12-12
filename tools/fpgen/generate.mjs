@@ -7,6 +7,7 @@
 // Usage: node generate.mjs [count]        (default 30)
 import UserAgent from "user-agents";
 import { writeFileSync } from "fs";
+import { pathToFileURL } from "url";
 
 const ENGINE_CHROME = "148.0.7778.215";
 const ENGINE_MAJOR = "148";
@@ -154,9 +155,19 @@ export function validate(c) {
   add([0.25, 0.5, 1, 2, 4, 8].includes(c.navigator.device_memory), `deviceMemory ${c.navigator.device_memory} is a real Chrome value (<=8)`);
   add(c.navigator.hardware_concurrency >= 2 && c.navigator.hardware_concurrency <= 32, `cores ${c.navigator.hardware_concurrency} plausible`);
   add(c.screen.width >= 320 && c.screen.height >= 480, "screen plausible");
+  // The UA string must name the same OS as navigator.platform/GPU — a common detector tell.
+  const uaToken = { windows: /Windows NT/, mac: /Mac OS X/, linux: /X11|Linux/, android: /Android/ }[os];
+  add(uaToken ? uaToken.test(c.user_agent) : false, `UA names ${os}`);
+  add(!(os !== "android" && /Mobile|Android/.test(c.user_agent)), "no mobile token on a desktop UA");
+  const aspect = c.screen.width / c.screen.height;
+  add(aspect >= 0.4 && aspect <= 2.5, `screen aspect ${aspect.toFixed(2)} sane`);
   return { passed: checks.every((x) => x.ok), checks };
 }
 
+// Run the batch only when invoked directly; importing the module (e.g. the test) gets
+// validate()/makeOne() without writing files.
+const RUN = pathToFileURL(process.argv[1] || "x").href === import.meta.url;
+if (RUN) {
 const out = [];
 for (let i = 0; i < COUNT; i++) {
   const c = makeOne();
@@ -178,3 +189,6 @@ out.forEach((o, i) => {
 });
 writeFileSync("sample_batch.md", md);
 console.log(`Generated ${out.length}: ${pass} valid · ${byTier.free} free / ${byTier.premium} premium · OS ${JSON.stringify(byOs)}`);
+}
+
+export { makeOne };

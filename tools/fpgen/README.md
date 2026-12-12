@@ -47,5 +47,15 @@ Output objects match the app's stored config shape (`navigator` + `gpu` + `pin`)
 - The app pulls the day's new **free** presets and premium sale dates from
   `fp.php?action=fp_catalog`, so the library stays fresh and both tiers show "on sale since
   <date>".
-- **Hardening (`leakcheck.mjs`):** before publish, launch each candidate headless with the
-  engine and keep only the ones that report the intended values.
+## Coherence gate
+
+`validate()` rejects any config a detector would flag as internally inconsistent:
+platform ↔ OS ↔ GPU ↔ UA agreement, UA names the right OS, no mobile token on a desktop
+UA, Chrome pinned to the engine, `deviceMemory` ≤ 8, realistic cores, sane screen. The
+daily workflow runs `node --test` (see `validate.test.mjs`) and fails if any check
+regresses or any generated config is incoherent.
+
+A heavier **engine-launch leak check** — boot each candidate headless with the real
+fingerprint-chromium engine and confirm it reports the intended values — is deferred: it
+needs the engine binary plus an exact replica of the app's launch-flag mapping in the
+runner, so it isn't shipped until it can be validated end to end rather than guessed.

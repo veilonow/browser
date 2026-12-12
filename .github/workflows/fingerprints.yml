@@ -28,6 +28,9 @@ jobs:
       - name: Install deps
         working-directory: tools/fpgen
         run: npm install --no-audit --no-fund
+      - name: Validator tests
+        working-directory: tools/fpgen
+        run: node --test
       - name: Generate batch
         working-directory: tools/fpgen
         run: node generate.mjs "${{ github.event.inputs.count || '30' }}"
