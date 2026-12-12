@@ -1175,8 +1175,10 @@ async fn account_login(email: String, password: String) -> Result<license::Accou
 /// Keeps the account's Veilo connections in the proxy list without a click; a
 /// failure only means the list stays as it was.
 async fn sync_veilo_quietly() {
-    if let Err(e) = license::sync_veilo_proxies().await {
-        eprintln!("[account] veilo proxy sync skipped: {e:#}");
+    match license::sync_veilo_proxies().await {
+        // Veilo sync may have healed profile proxy bindings; push so other PCs get them.
+        Ok(_) => schedule_profile_push(),
+        Err(e) => eprintln!("[account] veilo proxy sync skipped: {e:#}"),
     }
 }
 

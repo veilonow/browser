@@ -249,6 +249,38 @@ pub fn write_from_cloud(id: &str, data: &serde_json::Value) -> Result<()> {
     Ok(())
 }
 
+/// Rewrite bound proxy_id across all profiles after proxy ids change (e.g. Veilo
+/// locations given stable ids). Returns how many profiles were updated.
+pub fn remap_proxy_bindings(map: &std::collections::HashMap<String, String>) -> Result<usize> {
+    if map.is_empty() {
+        return Ok(0);
+    }
+    let dir = store::profiles_dir()?;
+    let mut n = 0;
+    for entry in fs::read_dir(&dir)? {
+        let path = entry?.path();
+        if path.extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(body) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(mut stored): std::result::Result<StoredProfile, _> = serde_json::from_str(&body)
+        else {
+            continue;
+        };
+        let Some(old) = stored.meta.proxy_id.clone() else {
+            continue;
+        };
+        if let Some(new_id) = map.get(&old) {
+            stored.meta.proxy_id = Some(new_id.clone());
+            fs::write(&path, serde_json::to_string_pretty(&stored)?)?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// Every stored profile to push to the cloud (temporary ones excluded), as
 /// (profile_id, raw JSON). Trash is included so it roams and still counts to the limit.
 pub fn all_for_push() -> Result<Vec<(String, serde_json::Value)>> {
