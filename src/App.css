@@ -43,6 +43,8 @@
   --radius-sm: 6px;
   --radius:    8px;
   --radius-lg: 12px;
+  /* Display font for the brand wordmark + page headings; body stays on the UI stack. */
+  --font-display: "Space Grotesk", -apple-system, BlinkMacSystemFont, "Inter", sans-serif;
 
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter",
     "Helvetica Neue", Arial, sans-serif;
@@ -270,8 +272,17 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   /* Purely decorative — let the drag region underneath catch the
      mousedown so grabbing the label still moves the window. */
   pointer-events: none;
-  font-size: 11.5px; font-weight: 600; letter-spacing: .2px;
-  color: var(--tx-3);
+  font-family: var(--font-display);
+  font-size: 13px; font-weight: 600; letter-spacing: .4px;
+  color: var(--tx-1);
+}
+.titlebar-title .brand-o {
+  color: var(--accent-hi, var(--accent));
+  font-weight: 700;
+}
+.titlebar-title .brand-sub {
+  font-weight: 500; letter-spacing: 1.2px; text-transform: uppercase;
+  font-size: 10.5px; color: var(--tx-3); margin-left: 1px;
 }
 
 /* Custom window controls for Windows / Linux (macOS uses its native
@@ -568,7 +579,7 @@ textarea { resize: vertical; min-height: 60px; line-height: 1.5; }
   margin-bottom: 14px;
 }
 .page-title h1 {
-  margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.3px;
+  margin: 0; font-family: var(--font-display); font-size: 23px; font-weight: 600; letter-spacing: -.2px;
 }
 /* Takes the free space but is allowed to shrink (min-width:0) so the
    folder strip scrolls instead of pushing the action buttons. */
@@ -2860,6 +2871,29 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 
 /* Veilo account card in Settings */
 .acct-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.acct-hero { display: flex; align-items: center; gap: 16px; padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--bd-1); }
+.acct-avatar-wrap { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.acct-avatar {
+  position: relative; width: 60px; height: 60px; border-radius: 50%;
+  border: 2px solid var(--bd-2); padding: 0; cursor: pointer; overflow: hidden;
+  display: grid; place-items: center;
+  background: linear-gradient(135deg, var(--accent), var(--accent-hi, var(--accent)));
+  color: #fff; font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: .5px;
+  box-shadow: 0 2px 10px -2px var(--accent-dim);
+}
+.acct-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.acct-avatar-edit {
+  position: absolute; right: -1px; bottom: -1px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--bg-1); border: 1px solid var(--bd-2); color: var(--tx-2);
+  display: grid; place-items: center; font-size: 10px;
+}
+.acct-avatar-clear { background: none; border: none; color: var(--tx-4); font-size: 10px; cursor: pointer; padding: 0; }
+.acct-avatar-clear:hover { color: var(--tx-2); }
+.acct-hero-info { min-width: 0; }
+.acct-hero-name { font-family: var(--font-display); font-size: 19px; font-weight: 600; color: var(--tx-1); text-transform: capitalize; }
+.acct-hero-email { font-size: 12.5px; color: var(--tx-3); margin-top: 1px; }
+.acct-hero-tags { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 9px; }
+.acct-hero-wallet { font-size: 11px; color: var(--tx-2); background: var(--bg-2); border: 1px solid var(--bd-1); border-radius: 99px; padding: 3px 10px; }
 .acct-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 10px; }
 .acct-box { background: var(--bg-2); border: 1px solid var(--bd-1); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
 .acct-box .small { margin: 0; line-height: 1.45; }
@@ -3002,9 +3036,9 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 /* Device ID (My account) */
 .device-id {
   display: inline-block; font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 16px; font-weight: 600; letter-spacing: .04em;
-  color: var(--tx-1); background: var(--bg-2); border: 1px solid var(--bd-1);
-  border-radius: var(--radius); padding: 8px 14px;
+  font-size: 12px; font-weight: 500; letter-spacing: .03em;
+  color: var(--tx-2); background: var(--bg-2); border: 1px solid var(--bd-1);
+  border-radius: var(--radius-sm); padding: 6px 10px;
 }
 
 /* Custom User-Agent field (profile editor) */

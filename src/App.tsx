@@ -751,7 +751,7 @@ export default function App() {
         className={`titlebar ${HOST_OS === "macOS" ? "titlebar-mac" : "titlebar-custom"}`}
         data-tauri-drag-region
       >
-        <span className="titlebar-title">Veilo Browser</span>
+        <span className="titlebar-title">Veil<span className="brand-o">o</span> <span className="brand-sub">Browser</span></span>
         {/* Custom min/max/close on Win/Linux (macOS uses native traffic lights). */}
         {HOST_OS !== "macOS" && (
           <div className="titlebar-controls">
@@ -848,9 +848,9 @@ function Sidebar({
     {
       label: "Library",
       items: [
-        { id: "fingerprints", label: "Fingerprints", svg: <IconHex /> },
-        { id: "premium" as Section, label: "Premium", svg: <IconHex />, star: true },
-        ...(android ? [{ id: "androidTemplates" as Section, label: "Android", svg: <IconPhone /> }] : []),
+        { id: "fingerprints", label: "Veilo Fingerprints", svg: <IconHex /> },
+        { id: "premium" as Section, label: "Premium Fingerprints", svg: <IconHex />, star: true },
+        ...(android ? [{ id: "androidTemplates" as Section, label: "Android Fingerprints", svg: <IconPhone /> }] : []),
       ],
     },
     {
@@ -2917,9 +2917,9 @@ function AndroidTemplatesView({ onOpenAndroid }: { onOpenAndroid: () => void }) 
 
   return (
     <section className="page android-template-view">
-      <Topbar crumbs={["Library", "Android"]} search="" onSearch={() => {}} />
+      <Topbar crumbs={["Library", "Android Fingerprints"]} search="" onSearch={() => {}} />
       <div className="page-title">
-        <h1>Android Template Library</h1>
+        <h1>Android Fingerprints</h1>
         <div className="page-actions">
           <button className="btn-ghost" onClick={onOpenAndroid}><IconPhone /> Android tab</button>
         </div>
@@ -4976,9 +4976,9 @@ function FingerprintsView({ premium = false }: { premium?: boolean }) {
 
   return (
     <section className="page">
-      <Topbar crumbs={["Library", premium ? "Premium" : "Fingerprints"]} search="" onSearch={() => {}} />
+      <Topbar crumbs={["Library", premium ? "Premium Fingerprints" : "Veilo Fingerprints"]} search="" onSearch={() => {}} />
       <div className="page-title">
-        <h1>{premium ? <>Premium Fingerprints <span className="h1-star">★</span></> : "Fingerprint Library"}</h1>
+        <h1>{premium ? <>Premium Fingerprints <span className="h1-star">★</span></> : "Veilo Fingerprints"}</h1>
         <div className="page-actions">
           {!premium && (
             <>
@@ -5435,6 +5435,31 @@ function UsageBar({ share, left, right, warn }: { share: number; left: string; r
 }
 
 /** Settings card: browser plan, wallet, proxy data and premium fingerprints of the signed-in account. */
+/** Round avatar: the account's initials over a gradient, or a locally-set photo (per device). */
+function AccountAvatar({ email }: { email?: string | null }) {
+  const [photo, setPhoto] = useState<string | null>(() => { try { return localStorage.getItem("veilo-avatar"); } catch { return null; } });
+  const fileRef = useRef<HTMLInputElement>(null);
+  const initials = ((email ?? "").replace(/@.*/, "").replace(/[^a-zA-Z0-9]/g, "").slice(0, 2).toUpperCase()) || "V";
+  return (
+    <div className="acct-avatar-wrap">
+      <button className="acct-avatar" type="button" onClick={() => fileRef.current?.click()} title="Set a profile photo">
+        {photo ? <img src={photo} alt="" /> : <span>{initials}</span>}
+        <span className="acct-avatar-edit" aria-hidden="true">✎</span>
+      </button>
+      <input ref={fileRef} type="file" accept="image/*" hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          const r = new FileReader();
+          r.onload = () => { const d = String(r.result); try { localStorage.setItem("veilo-avatar", d); } catch { /* quota */ } setPhoto(d); };
+          r.readAsDataURL(f);
+          e.target.value = "";
+        }} />
+      {photo && <button className="acct-avatar-clear" type="button" onClick={() => { try { localStorage.removeItem("veilo-avatar"); } catch { /* ignore */ } setPhoto(null); }}>Remove</button>}
+    </div>
+  );
+}
+
 function AccountCard({ onOpenFingerprints }: { onOpenFingerprints?: () => void }) {
   const [st, setSt] = useState<AccountStatus | null>(null);
   const [ov, setOv] = useState<Overview | null>(null);
@@ -5468,9 +5493,18 @@ function AccountCard({ onOpenFingerprints }: { onOpenFingerprints?: () => void }
   const p = ov?.proxy;
   return (
     <div className="card acct" style={{ marginBottom: 14 }}>
-      <div className="acct-head">
-        <h3>Veilo account</h3>
-        <span className="muted small">{st.email ?? "—"}</span>
+      <div className="acct-hero">
+        <AccountAvatar email={st.email} />
+        <div className="acct-hero-info">
+          <div className="acct-hero-name">{(st.email ?? "Veilo user").replace(/@.*/, "")}</div>
+          <div className="acct-hero-email">{st.email ?? "—"}</div>
+          <div className="acct-hero-tags">
+            {b?.plan
+              ? (b.active ? <span className="pill-ok">{b.plan} · Active</span> : <span className="pill-off">{b.plan} · Ended</span>)
+              : <span className="pill-off">No plan</span>}
+            {ov && <span className="acct-hero-wallet">{usd(ov.wallet_cents)} wallet</span>}
+          </div>
+        </div>
       </div>
       {ovErr && <p className="small muted">Could not load your account details: {ovErr}</p>}
 
