@@ -40,7 +40,7 @@ jobs:
       - name: Publish to catalog
         working-directory: tools/fpgen
         env:
-          VEILO_PUBLISH_SECRET: ${{ secrets.VEILO_PUBLISH_SECRET }}
+          VEILO_PUBLISH_SECRET: ${{ secrets.VEILONOW }}
         run: node publish.mjs
       - uses: actions/upload-artifact@v4
         with:
