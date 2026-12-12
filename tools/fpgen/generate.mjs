@@ -21,9 +21,9 @@ const OS_WEIGHTS = { windows: 65, mac: 18, android: 7, linux: 5 };
 // device; "free" = mainstream/integrated. tier drives coherent screen + core pairing.
 const GPU_POOL = {
   windows: [
-    { tier: "premium", vendor: "Google Inc. (NVIDIA)", renderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)" },
-    { tier: "premium", vendor: "Google Inc. (NVIDIA)", renderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)" },
-    { tier: "premium", vendor: "Google Inc. (AMD)", renderer: "ANGLE (AMD, AMD Radeon RX 7800 XT Direct3D11 vs_5_0 ps_5_0, D3D11)" },
+    { tier: "premium", vendor: "Google Inc. (NVIDIA)", renderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_0 ps_5_0, D3D11)" },
+    { tier: "premium", vendor: "Google Inc. (NVIDIA)", renderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 (0x00002786) Direct3D11 vs_5_0 ps_5_0, D3D11)" },
+    { tier: "premium", vendor: "Google Inc. (AMD)", renderer: "ANGLE (AMD, AMD Radeon RX 7800 XT (0x0000747E) Direct3D11 vs_5_0 ps_5_0, D3D11)" },
     { tier: "free", vendor: "Google Inc. (NVIDIA)", renderer: "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)" },
     { tier: "free", vendor: "Google Inc. (NVIDIA)", renderer: "ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11 vs_5_0 ps_5_0, D3D11)" },
     { tier: "free", vendor: "Google Inc. (Intel)", renderer: "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)" },
@@ -95,6 +95,7 @@ function realUA(os) {
 function niceName(renderer) {
   return renderer
     .replace(/^ANGLE \([^,]+, /, "")
+    .replace(/ \(0x[0-9A-Fa-f]+\)/, "")
     .replace(/ (Direct3D11|OpenGL).*$/, "")
     .replace(/ANGLE Metal Renderer: /, "")
     .replace(/, Unspecified Version\)$/, "");
@@ -102,7 +103,9 @@ function niceName(renderer) {
 
 function makeOne() {
   const wantPremium = Math.random() < PREMIUM_SHARE;
-  const os = chooseOS();
+  // Premium copies a specific real Windows computer — matches the shop's premium catalog,
+  // whose display assumes the D3D11 + PCI-id renderer format. Free spans the full OS mix.
+  const os = wantPremium ? "windows" : chooseOS();
   const tierPool = GPU_POOL[os].filter((g) => g.tier === (wantPremium ? "premium" : "free"));
   const pool = tierPool.length ? tierPool : GPU_POOL[os].filter((g) => g.tier === "free");
   const gpu = pick(pool);
@@ -116,7 +119,7 @@ function makeOne() {
       hardware_concurrency: mobile ? 8 : pick(HC[tier]),
       device_memory: pick(mobile ? [4, 8] : MEM[tier]),
     },
-    gpu: { vendor: gpu.vendor, renderer: gpu.renderer },
+    gpu: { vendor: gpu.vendor, renderer: gpu.renderer, label: niceName(gpu.renderer) },
     pin: { platform_version: PLATFORM_VERSION[os] },
     screen: { width: sw, height: sh, device_pixel_ratio: dpr },
     user_agent: realUA(os),

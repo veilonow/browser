@@ -34,6 +34,11 @@ jobs:
       - name: Fail if any config is incoherent
         working-directory: tools/fpgen
         run: node -e "const b=require('./sample_batch.json');const bad=b.filter(o=>!o._validation.passed);if(bad.length){console.error('incoherent:',bad.length);process.exit(1)}console.log('all',b.length,'valid')"
+      - name: Publish to catalog
+        working-directory: tools/fpgen
+        env:
+          VEILO_PUBLISH_SECRET: ${{ secrets.VEILO_PUBLISH_SECRET }}
+        run: node publish.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: fingerprint-batch

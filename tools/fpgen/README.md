@@ -36,10 +36,16 @@ Output objects match the app's stored config shape (`navigator` + `gpu` + `pin`)
 
 ## Pipeline (Stage 2)
 
-- `.github/workflows/fingerprints.yml` runs this daily and uploads the batch as an artifact.
-- **Next:** a `publish.mjs` step posts the validated configs to the shop's catalog endpoint
-  (authenticated by a repo secret), which stores them dated and archives entries past a
-  cutoff. The app's Premium tab and the website then show "on sale since <date>", and the
-  app pulls the day's new **free** presets into the library.
-- **Hardening:** before publish, launch each candidate headless with the engine and run the
-  fingerprint-test + IP/leak checks, publishing only the ones that come back clean.
+- `.github/workflows/fingerprints.yml` runs this daily: generate → fail on any incoherent
+  config → `publish.mjs` → upload the batch as an artifact.
+- `publish.mjs` posts the validated configs to the shop endpoint `fp.php?action=fp_publish`
+  (authenticated by the repo secret `VEILO_PUBLISH_SECRET`). The shop stores them dated —
+  free presets in `free_fps`, premium devices in `premium_fps` at $0.80 — and archives free
+  presets past a 30-day window. Get the secret once from
+  `https://veilonow.io/fp.php?action=secret` (admin-only) and set it as the repo secret;
+  without it the daily run still generates, validates and uploads, and just skips publish.
+- The app pulls the day's new **free** presets and premium sale dates from
+  `fp.php?action=fp_catalog`, so the library stays fresh and both tiers show "on sale since
+  <date>".
+- **Hardening (`leakcheck.mjs`):** before publish, launch each candidate headless with the
+  engine and keep only the ones that report the intended values.
