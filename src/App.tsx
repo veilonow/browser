@@ -2486,7 +2486,7 @@ function Pair({
   );
 }
 
-type CSOption<T> = { value: T; label: string };
+type CSOption<T> = { value: T; label: ReactNode };
 
 /// Themed dropdown replacing the native select inside the profile editor.
 function CSSelect<T extends string | number>({
@@ -2634,7 +2634,10 @@ function ProxyPicker({ proxies, value, onChange, onSync }: {
 
   const curEntry = veilo.find((p) => p.id === value) ?? veilo[0];
   const curGroup = groups.find((g) => g.cc === (curEntry?.country || "").toUpperCase()) ?? groups[0];
-  const countryOpts = groups.map((g) => ({ value: g.cc, label: `${flagEmoji(g.cc)} ${countryName(g.cc)}` }));
+  const countryOpts = groups.map((g) => ({
+    value: g.cc,
+    label: <span className="loc-opt"><CountryFlag cc={g.cc} height={13} /> {countryName(g.cc)}</span>,
+  }));
   const routeOpts = (curGroup?.entries ?? []).map((px) => ({ value: px.id, label: stripVeilo(px.name) }));
   const onCountry = (cc: string) => {
     const g = groups.find((x) => x.cc === cc);
@@ -4127,7 +4130,7 @@ function ProxiesView() {
             <p className="muted small">Private VLESS Reality from your account. Pick the location and route on each profile — nothing to copy.</p>
             <div className="vp-flags">
               {veiloGroups.slice(0, 10).map((g) => (
-                <span key={g.cc} className="vp-flag">{flagEmoji(g.cc)} {countryName(g.cc)}{g.entries.length > 1 ? ` · ${g.entries.length} routes` : ""}</span>
+                <span key={g.cc} className="vp-flag"><CountryFlag cc={g.cc} height={12} /> {countryName(g.cc)}{g.entries.length > 1 ? ` · ${g.entries.length} routes` : ""}</span>
               ))}
               {veiloGroups.length > 10 && <span className="vp-flag">+{veiloGroups.length - 10} more</span>}
             </div>

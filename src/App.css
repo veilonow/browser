@@ -3065,3 +3065,10 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 }
 .veilo-loc { margin-top: 8px; }
 .veilo-loc select { width: 100%; }
+
+/* Veilo location/route picker: real flags + breathing room above the note */
+.veilo-loc .ie-note { margin-top: 12px; }
+.veilo-loc .lbl + .cs { margin-top: 2px; }
+.loc-opt { display: inline-flex; align-items: center; gap: 7px; }
+.vp-flag { display: inline-flex; align-items: center; gap: 6px; }
+.loc-opt .flag-sq, .vp-flag .flag-sq, .cs-value .flag-sq { border-radius: 2px; flex: 0 0 auto; }
