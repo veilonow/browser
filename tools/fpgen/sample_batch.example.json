@@ -1,0 +1,1982 @@
+[
+  {
+    "name": "macOS · Apple M2",
+    "navigator": {
+      "platform": "MacIntel",
+      "hardware_concurrency": 8,
+      "device_memory": 4
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Apple)",
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+    },
+    "pin": {
+      "platform_version": "14.6.0"
+    },
+    "screen": {
+      "width": 1280,
+      "height": 800,
+      "device_pixel_ratio": 2
+    },
+    "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-hkbvow",
+      "os": "mac",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches mac"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 4 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Android · Adreno (TM) 640",
+    "navigator": {
+      "platform": "Linux armv8l",
+      "hardware_concurrency": 8,
+      "device_memory": 4
+    },
+    "gpu": {
+      "vendor": "Qualcomm",
+      "renderer": "Adreno (TM) 640"
+    },
+    "pin": {
+      "platform_version": "14"
+    },
+    "screen": {
+      "width": 393,
+      "height": 852,
+      "device_pixel_ratio": 3
+    },
+    "user_agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Mobile Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-orujdo",
+      "os": "android",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches android"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with android"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 4 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "macOS · Apple M2",
+    "navigator": {
+      "platform": "MacIntel",
+      "hardware_concurrency": 4,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Apple)",
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+    },
+    "pin": {
+      "platform_version": "14.6.0"
+    },
+    "screen": {
+      "width": 1512,
+      "height": 982,
+      "device_pixel_ratio": 2
+    },
+    "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-p1g8ob",
+      "os": "mac",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches mac"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 4 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "macOS · Apple M2",
+    "navigator": {
+      "platform": "MacIntel",
+      "hardware_concurrency": 8,
+      "device_memory": 4
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Apple)",
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+    },
+    "pin": {
+      "platform_version": "14.6.0"
+    },
+    "screen": {
+      "width": 1512,
+      "height": 982,
+      "device_pixel_ratio": 2
+    },
+    "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-hg2psl",
+      "os": "mac",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches mac"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 4 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Android · Adreno (TM) 740",
+    "navigator": {
+      "platform": "Linux armv8l",
+      "hardware_concurrency": 8,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Qualcomm",
+      "renderer": "Adreno (TM) 740"
+    },
+    "pin": {
+      "platform_version": "14"
+    },
+    "screen": {
+      "width": 412,
+      "height": 915,
+      "device_pixel_ratio": 2.625
+    },
+    "user_agent": "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Mobile Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-53bb6c",
+      "os": "android",
+      "listed_at": "2026-12-12",
+      "tier": "premium",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches android"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with android"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · NVIDIA GeForce RTX 3060",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 4,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1536,
+      "height": 864,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-a4yyc4",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 4 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "macOS · Apple M1",
+    "navigator": {
+      "platform": "MacIntel",
+      "hardware_concurrency": 8,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Apple)",
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+    },
+    "pin": {
+      "platform_version": "14.6.0"
+    },
+    "screen": {
+      "width": 1512,
+      "height": 982,
+      "device_pixel_ratio": 2
+    },
+    "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-4ly1zc",
+      "os": "mac",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches mac"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · NVIDIA GeForce RTX 4070",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 24,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1920,
+      "height": 1080,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-an8l7t",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "premium",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 24 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · AMD Radeon(TM) Graphics",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 4,
+      "device_memory": 4
+    },
+    "gpu": {
+      "vendor": "Google Inc. (AMD)",
+      "renderer": "ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1366,
+      "height": 768,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-ti77mf",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 4 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 4 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "macOS · Apple M1",
+    "navigator": {
+      "platform": "MacIntel",
+      "hardware_concurrency": 6,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Apple)",
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+    },
+    "pin": {
+      "platform_version": "14.6.0"
+    },
+    "screen": {
+      "width": 1512,
+      "height": 982,
+      "device_pixel_ratio": 2
+    },
+    "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-5mtzk6",
+      "os": "mac",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches mac"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 6 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "macOS · Apple M2",
+    "navigator": {
+      "platform": "MacIntel",
+      "hardware_concurrency": 6,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Apple)",
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+    },
+    "pin": {
+      "platform_version": "14.6.0"
+    },
+    "screen": {
+      "width": 1440,
+      "height": 900,
+      "device_pixel_ratio": 2
+    },
+    "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-vjmmgm",
+      "os": "mac",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches mac"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 6 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · NVIDIA GeForce GTX 1650",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 12,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1536,
+      "height": 864,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-69vpeo",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 12 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · NVIDIA GeForce GTX 1650",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 8,
+      "device_memory": 4
+    },
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1366,
+      "height": 768,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-kihvl2",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 4 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Android · Mali-G710",
+    "navigator": {
+      "platform": "Linux armv8l",
+      "hardware_concurrency": 8,
+      "device_memory": 4
+    },
+    "gpu": {
+      "vendor": "ARM",
+      "renderer": "Mali-G710"
+    },
+    "pin": {
+      "platform_version": "14"
+    },
+    "screen": {
+      "width": 360,
+      "height": 800,
+      "device_pixel_ratio": 3
+    },
+    "user_agent": "Mozilla/5.0 (Linux; Android 15; CPH2653) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Mobile Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-e6uji7",
+      "os": "android",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches android"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with android"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 4 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · NVIDIA GeForce RTX 3060",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 4,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1366,
+      "height": 768,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-yepwkq",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 4 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · NVIDIA GeForce GTX 1650",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 8,
+      "device_memory": 4
+    },
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1920,
+      "height": 1080,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-3jceqp",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 4 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · Intel(R) Iris(R) Xe Graphics",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 8,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Intel)",
+      "renderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1536,
+      "height": 864,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-6ivm8n",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · AMD Radeon(TM) Graphics",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 12,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (AMD)",
+      "renderer": "ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1536,
+      "height": 864,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-5me0lg",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 12 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Android · Mali-G710",
+    "navigator": {
+      "platform": "Linux armv8l",
+      "hardware_concurrency": 8,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "ARM",
+      "renderer": "Mali-G710"
+    },
+    "pin": {
+      "platform_version": "14"
+    },
+    "screen": {
+      "width": 393,
+      "height": 852,
+      "device_pixel_ratio": 3
+    },
+    "user_agent": "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Mobile Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-v7dinx",
+      "os": "android",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches android"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with android"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · AMD Radeon(TM) Graphics",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 4,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (AMD)",
+      "renderer": "ANGLE (AMD, AMD Radeon(TM) Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1920,
+      "height": 1080,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-md0fxz",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 4 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · NVIDIA GeForce RTX 4070",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 24,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 3840,
+      "height": 2160,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-3p4nr7",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "premium",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 24 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · Intel(R) UHD Graphics 630",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 4,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Intel)",
+      "renderer": "ANGLE (Intel, Intel(R) UHD Graphics 630 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1536,
+      "height": 864,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-8fspfa",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 4 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "macOS · Apple M1",
+    "navigator": {
+      "platform": "MacIntel",
+      "hardware_concurrency": 12,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Apple)",
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)"
+    },
+    "pin": {
+      "platform_version": "14.6.0"
+    },
+    "screen": {
+      "width": 1280,
+      "height": 800,
+      "device_pixel_ratio": 2
+    },
+    "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-8fjskf",
+      "os": "mac",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches mac"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 12 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · Intel(R) Iris(R) Xe Graphics",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 4,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Intel)",
+      "renderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1920,
+      "height": 1080,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-si8pzt",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 4 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · NVIDIA GeForce GTX 1650",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 6,
+      "device_memory": 4
+    },
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1650 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1536,
+      "height": 864,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36 Edg/158.0.0.0",
+    "_gen": {
+      "id": "gen-20261212-1bwc8j",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 4 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 6 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · Intel(R) Iris(R) Xe Graphics",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 6,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Intel)",
+      "renderer": "ANGLE (Intel, Intel(R) Iris(R) Xe Graphics Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1920,
+      "height": 1080,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-wm3ozv",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 6 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "macOS · Apple M4 Max",
+    "navigator": {
+      "platform": "MacIntel",
+      "hardware_concurrency": 12,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (Apple)",
+      "renderer": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4 Max, Unspecified Version)"
+    },
+    "pin": {
+      "platform_version": "14.6.0"
+    },
+    "screen": {
+      "width": 1728,
+      "height": 1117,
+      "device_pixel_ratio": 2
+    },
+    "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_6) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-0pq2i2",
+      "os": "mac",
+      "listed_at": "2026-12-12",
+      "tier": "premium",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches mac"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 12 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · NVIDIA GeForce RTX 4090",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 12,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 1920,
+      "height": 1080,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-q52ue4",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "premium",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 12 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Windows · NVIDIA GeForce RTX 4070",
+    "navigator": {
+      "platform": "Win32",
+      "hardware_concurrency": 16,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Google Inc. (NVIDIA)",
+      "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Direct3D11 vs_5_0 ps_5_0, D3D11)"
+    },
+    "pin": {
+      "platform_version": "10.0.0"
+    },
+    "screen": {
+      "width": 3840,
+      "height": 2160,
+      "device_pixel_ratio": 1
+    },
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Safari/537.36 Edg/158.0.0.0",
+    "_gen": {
+      "id": "gen-20261212-p5x8k6",
+      "os": "windows",
+      "listed_at": "2026-12-12",
+      "tier": "premium",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches windows"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with windows"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 16 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  },
+  {
+    "name": "Android · Adreno (TM) 640",
+    "navigator": {
+      "platform": "Linux armv8l",
+      "hardware_concurrency": 8,
+      "device_memory": 8
+    },
+    "gpu": {
+      "vendor": "Qualcomm",
+      "renderer": "Adreno (TM) 640"
+    },
+    "pin": {
+      "platform_version": "14"
+    },
+    "screen": {
+      "width": 360,
+      "height": 800,
+      "device_pixel_ratio": 3
+    },
+    "user_agent": "Mozilla/5.0 (Linux; Android 14; Pixel 8 Pro) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/148.0.7778.215 Mobile Safari/537.36",
+    "_gen": {
+      "id": "gen-20261212-hini6g",
+      "os": "android",
+      "listed_at": "2026-12-12",
+      "tier": "free",
+      "chrome": "148",
+      "source": "intoli/user-agents + curated GPU pool"
+    },
+    "_validation": {
+      "passed": true,
+      "checks": [
+        {
+          "ok": true,
+          "msg": "UA Chrome version matches engine (148)"
+        },
+        {
+          "ok": true,
+          "msg": "navigator.platform matches android"
+        },
+        {
+          "ok": true,
+          "msg": "GPU renderer coherent with android"
+        },
+        {
+          "ok": true,
+          "msg": "no Apple GPU off mac"
+        },
+        {
+          "ok": true,
+          "msg": "no Direct3D GPU off Windows"
+        },
+        {
+          "ok": true,
+          "msg": "deviceMemory 8 is a real Chrome value (<=8)"
+        },
+        {
+          "ok": true,
+          "msg": "cores 8 plausible"
+        },
+        {
+          "ok": true,
+          "msg": "screen plausible"
+        }
+      ]
+    }
+  }
+]

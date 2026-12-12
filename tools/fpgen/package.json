@@ -1,0 +1,9 @@
+{
+  "name": "veilo-fpgen",
+  "private": true,
+  "type": "module",
+  "version": "1.0.0",
+  "description": "Daily coherent fingerprint-config generator for Veilo Browser",
+  "scripts": { "generate": "node generate.mjs" },
+  "dependencies": { "user-agents": "^2.1.272" }
+}
