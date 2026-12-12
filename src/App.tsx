@@ -404,6 +404,7 @@ type FingerprintEntry = {
   gpu: string;
   tag_color: string;
   builtin: boolean;
+  listed_at?: string;
   payload: any;
 };
 
@@ -4905,10 +4906,17 @@ function ProxyEditor({ initial, onClose }: { initial: ProxyEntry; onClose: () =>
 function FingerprintsView({ premium = false }: { premium?: boolean }) {
   const [items, setItems] = useState<FingerprintEntry[]>([]);
   const [importerOpen, setImporterOpen] = useState(false);
+  const [saleDates, setSaleDates] = useState<Record<string, string>>({});
 
   const reload = () =>
     invoke<FingerprintEntry[]>("fingerprint_list").then(setItems).catch((e) => toast.err(String(e)));
   useEffect(() => { reload(); }, []);
+  // Pull the day's fresh free presets into the library + premium sale dates; quiet when signed out.
+  useEffect(() => {
+    invoke<{ free_added: number; free_total: number; premium_dates: Record<string, string> }>("account_fp_catalog")
+      .then((r) => { setSaleDates(r.premium_dates || {}); if (r.free_added > 0) reload(); })
+      .catch(() => {});
+  }, []);
 
   const use = async (id: string) => {
     try {
@@ -5005,7 +5013,7 @@ function FingerprintsView({ premium = false }: { premium?: boolean }) {
       {!premium && items.length === 0 ? (
         <div className="empty">Library is empty — click "Import from file" or "Paste JSON".</div>
       ) : (
-        <LibraryGroups items={items} onUse={use} onRemove={remove} onBuy={openShop} premiumOnly={premium} />
+        <LibraryGroups items={items} saleDates={saleDates} onUse={use} onRemove={remove} onBuy={openShop} premiumOnly={premium} />
       )}
       {shopOv && (
         <PremiumShop overview={shopOv} onClose={() => setShopOv(null)} onBought={reload} />
@@ -5019,13 +5027,14 @@ function FingerprintsView({ premium = false }: { premium?: boolean }) {
 
 /// Library entries grouped by OS (macOS → Windows → Linux → other).
 function LibraryGroups({
-  items, onUse, onRemove, onBuy, premiumOnly = false,
+  items, onUse, onRemove, onBuy, premiumOnly = false, saleDates = {},
 }: {
   items: FingerprintEntry[];
   onUse: (id: string) => void;
   onRemove: (id: string) => void;
   onBuy: () => void;
   premiumOnly?: boolean;
+  saleDates?: Record<string, string>;
 }) {
   const sections = useMemo(() => {
     const s = librarySections(items);
@@ -5062,6 +5071,9 @@ function LibraryGroups({
                       : t.chrome && <span className="lib-chrome">{/^\d/.test(t.chrome) ? `Chrome ${t.chrome}` : t.chrome}</span>}
                   </div>
                   <div className="lib-gpu mono" title={t.gpu}>{t.gpu || "—"}</div>
+                  {(t.listed_at || saleDates[t.id]) && (
+                    <div className="lib-sale">On sale since {t.listed_at || saleDates[t.id]}</div>
+                  )}
                   <div className="lib-card-foot">
                     <button className="btn-sm btn-ghost" onClick={() => onUse(t.id)}>Use →</button>
                     {t.builtin

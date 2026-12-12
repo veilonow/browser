@@ -418,6 +418,54 @@ pub async fn sync_premium() -> Result<PremiumSync> {
     })
 }
 
+/// The daily fingerprint pipeline lives in fp.php next to browser-api.php.
+fn fp_base() -> String {
+    api_base().replace("browser-api.php", "fp.php")
+}
+
+#[derive(Debug, Serialize)]
+pub struct FpCatalogSync {
+    pub free_added: usize,
+    pub free_total: usize,
+    pub premium_dates: std::collections::HashMap<String, String>,
+}
+
+/// Pulls the day's generated free presets into the library and returns premium sale
+/// dates (keyed by `premium-<code>`) so the UI can show "on sale since".
+pub async fn sync_fp_catalog() -> Result<FpCatalogSync> {
+    let token = load().token.context("Sign in first")?;
+    let v: serde_json::Value = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(25))
+        .build()?
+        .post(format!("{}?action=fp_catalog", fp_base()))
+        .bearer_auth(&token)
+        .json(&serde_json::json!({ "token": token }))
+        .send()
+        .await
+        .context("Could not reach veilonow.io")?
+        .json()
+        .await
+        .context("Unexpected reply from veilonow.io")?;
+    if let Some(e) = v.get("error").and_then(|e| e.as_str()) {
+        bail!(e.to_string());
+    }
+    let free: Vec<crate::fingerprints::LibraryEntry> =
+        serde_json::from_value(v["free"].clone()).unwrap_or_default();
+    let mut free_added = 0;
+    for e in &free {
+        if e.id.starts_with("premium-") {
+            continue;
+        }
+        if crate::fingerprints::save_entry(e)? {
+            free_added += 1;
+        }
+    }
+    let premium_dates =
+        serde_json::from_value(v.get("premium_dates").cloned().unwrap_or_default())
+            .unwrap_or_default();
+    Ok(FpCatalogSync { free_added, free_total: free.len(), premium_dates })
+}
+
 /// POSTs a signed-in action and returns its JSON, turning the shop's `error` into an Err.
 async fn authed(action: &str, body: serde_json::Value) -> Result<serde_json::Value> {
     let token = load().token.context("Sign in first")?;

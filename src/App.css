@@ -1775,6 +1775,12 @@ button.status-pill.status-link:active { transform: translateY(1px); }
   color: var(--tx-3);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.lib-sale {
+  font-size: 10px;
+  color: var(--tx-3);
+  margin-top: 4px;
+  opacity: .85;
+}
 .lib-card-foot {
   display: flex; align-items: center; gap: 6px;
   margin-top: 4px;

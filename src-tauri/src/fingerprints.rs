@@ -24,6 +24,10 @@ pub struct LibraryEntry {
     /// knows they can re-seed by deleting/reimporting.
     #[serde(default)]
     pub builtin: bool,
+    /// ISO date (YYYY-MM-DD) a generated/premium preset went on sale; "" for
+    /// built-ins and user imports. Shown in the UI as "on sale since".
+    #[serde(default)]
+    pub listed_at: String,
     /// Full FingerprintConfig JSON.  Stored inline so the frontend can
     /// preview it and the profile editor can read derived fields
     /// (screen, platform, webgl) without a second round-trip.
@@ -47,21 +51,49 @@ const MAC_MODELS: &[(&str, &str, &str)] = &[
     ("mac-m1-air13", "MacBook Air 13 (M1)", "Apple M1"),
     ("mac-m1-mbp13", "MacBook Pro 13 (M1)", "Apple M1"),
     ("mac-m1-imac24", "iMac 24 (M1)", "Apple M1"),
-    ("mac-m1-pro-mbp14", "MacBook Pro 14 (M1 Pro)", "Apple M1 Pro"),
+    (
+        "mac-m1-pro-mbp14",
+        "MacBook Pro 14 (M1 Pro)",
+        "Apple M1 Pro",
+    ),
     ("mac-m2-air13", "MacBook Air 13 (M2)", "Apple M2"),
     ("mac-m2-air15", "MacBook Air 15 (M2)", "Apple M2"),
-    ("mac-m2-pro-mbp14", "MacBook Pro 14 (M2 Pro)", "Apple M2 Pro"),
-    ("mac-m2-pro-mbp16", "MacBook Pro 16 (M2 Pro)", "Apple M2 Pro"),
+    (
+        "mac-m2-pro-mbp14",
+        "MacBook Pro 14 (M2 Pro)",
+        "Apple M2 Pro",
+    ),
+    (
+        "mac-m2-pro-mbp16",
+        "MacBook Pro 16 (M2 Pro)",
+        "Apple M2 Pro",
+    ),
     ("mac-m3-air13", "MacBook Air 13 (M3)", "Apple M3"),
     ("mac-m3-air15", "MacBook Air 15 (M3)", "Apple M3"),
     ("mac-m3-imac24", "iMac 24 (M3)", "Apple M3"),
-    ("mac-m3-pro-mbp14", "MacBook Pro 14 (M3 Pro)", "Apple M3 Pro"),
-    ("mac-m3-max-mbp16", "MacBook Pro 16 (M3 Max)", "Apple M3 Max"),
+    (
+        "mac-m3-pro-mbp14",
+        "MacBook Pro 14 (M3 Pro)",
+        "Apple M3 Pro",
+    ),
+    (
+        "mac-m3-max-mbp16",
+        "MacBook Pro 16 (M3 Max)",
+        "Apple M3 Max",
+    ),
     ("mac-m4-air13", "MacBook Air 13 (M4)", "Apple M4"),
     ("mac-m4-mbp14", "MacBook Pro 14 (M4)", "Apple M4"),
     ("mac-m4-imac24", "iMac 24 (M4)", "Apple M4"),
-    ("mac-m4-pro-mbp14", "MacBook Pro 14 (M4 Pro)", "Apple M4 Pro"),
-    ("mac-m4-pro-mbp16", "MacBook Pro 16 (M4 Pro)", "Apple M4 Pro"),
+    (
+        "mac-m4-pro-mbp14",
+        "MacBook Pro 14 (M4 Pro)",
+        "Apple M4 Pro",
+    ),
+    (
+        "mac-m4-pro-mbp16",
+        "MacBook Pro 16 (M4 Pro)",
+        "Apple M4 Pro",
+    ),
 ];
 
 const BRANDS: &[&str] = &["Chrome", "Edge", "Opera", "Vivaldi"];
@@ -71,7 +103,12 @@ const BRANDS: &[&str] = &["Chrome", "Edge", "Opera", "Vivaldi"];
 /// profile reports on Windows/macOS hosts (gpu_override.rs).
 fn builtin_entries() -> Vec<LibraryEntry> {
     let mut out = Vec::new();
-    let mut push = |id: String, label: String, platform: &str, brand: &str, gpu: String, extra: Value| {
+    let mut push = |id: String,
+                    label: String,
+                    platform: &str,
+                    brand: &str,
+                    gpu: String,
+                    extra: Value| {
         let mut payload = serde_json::json!({
             "name": label,
             "navigator": { "platform": platform, "hardware_concurrency": 8, "device_memory": 8 },
@@ -90,16 +127,33 @@ fn builtin_entries() -> Vec<LibraryEntry> {
             gpu,
             tag_color: tag_color_for(platform),
             builtin: true,
+            listed_at: String::new(),
             payload,
         });
     };
     for brand in BRANDS {
         let b = brand.to_lowercase();
-        let id11 = if matches!(*brand, "Chrome" | "Edge") { format!("win-{b}") } else { format!("win11-{b}") };
-        push(id11, format!("Windows 11 · {brand}"), "Windows", brand, "Picked per profile".into(),
-            serde_json::json!({ "pin": { "os": "win11" } }));
-        push(format!("win10-{b}"), format!("Windows 10 · {brand}"), "Windows", brand, "Picked per profile".into(),
-            serde_json::json!({ "pin": { "platform_version": "10.0.0" } }));
+        let id11 = if matches!(*brand, "Chrome" | "Edge") {
+            format!("win-{b}")
+        } else {
+            format!("win11-{b}")
+        };
+        push(
+            id11,
+            format!("Windows 11 · {brand}"),
+            "Windows",
+            brand,
+            "Picked per profile".into(),
+            serde_json::json!({ "pin": { "os": "win11" } }),
+        );
+        push(
+            format!("win10-{b}"),
+            format!("Windows 10 · {brand}"),
+            "Windows",
+            brand,
+            "Picked per profile".into(),
+            serde_json::json!({ "pin": { "platform_version": "10.0.0" } }),
+        );
     }
     for (id, name, chip) in MAC_MODELS {
         let renderer = format!("ANGLE (Apple, ANGLE Metal Renderer: {chip}, Unspecified Version)");
@@ -108,25 +162,58 @@ fn builtin_entries() -> Vec<LibraryEntry> {
             "gpu": { "vendor": "Google Inc. (Apple)", "renderer": renderer },
         });
         // The original macOS preset id stays on its model.
-        let first = if *id == "mac-m3-pro-mbp14" { id.to_string() } else { format!("{id}-chrome") };
-        push(first, format!("{name} · Chrome"), "macOS", "Chrome", chip.to_string(), extra.clone());
+        let first = if *id == "mac-m3-pro-mbp14" {
+            id.to_string()
+        } else {
+            format!("{id}-chrome")
+        };
+        push(
+            first,
+            format!("{name} · Chrome"),
+            "macOS",
+            "Chrome",
+            chip.to_string(),
+            extra.clone(),
+        );
         if id.contains("air") || id.contains("pro-mbp14") {
-            push(format!("{id}-edge"), format!("{name} · Edge"), "macOS", "Edge", chip.to_string(), extra);
+            push(
+                format!("{id}-edge"),
+                format!("{name} · Edge"),
+                "macOS",
+                "Edge",
+                chip.to_string(),
+                extra,
+            );
         }
     }
     for brand in ["Chrome", "Opera", "Vivaldi"] {
-        push(format!("linux-{}", brand.to_lowercase()), format!("Linux · {brand}"), "Linux", brand,
-            "Picked per profile".into(), serde_json::json!({}));
+        push(
+            format!("linux-{}", brand.to_lowercase()),
+            format!("Linux · {brand}"),
+            "Linux",
+            brand,
+            "Picked per profile".into(),
+            serde_json::json!({}),
+        );
     }
     for d in crate::mobile::DEVICES {
         out.push(LibraryEntry {
             id: format!("mobile-{}", d.id),
-            label: format!("{} · {}", d.label, if d.os == "iOS" { "Safari" } else { "Chrome" }),
+            label: format!(
+                "{} · {}",
+                d.label,
+                if d.os == "iOS" { "Safari" } else { "Chrome" }
+            ),
             platform: d.os.to_string(),
-            chrome: if d.os == "iOS" { "Safari".into() } else { "Chrome".into() },
+            chrome: if d.os == "iOS" {
+                "Safari".into()
+            } else {
+                "Chrome".into()
+            },
             gpu: d.gpu_renderer.to_string(),
             tag_color: tag_color_for(d.os),
             builtin: true,
+            listed_at: String::new(),
             payload: d.preset_payload(),
         });
     }
@@ -221,6 +308,7 @@ fn wrap_payload(id: &str, p: &Value) -> LibraryEntry {
         gpu,
         tag_color: tag_color_for(&platform),
         builtin: false,
+        listed_at: String::new(),
         payload: p.clone(),
     }
 }
@@ -309,7 +397,10 @@ mod tests {
         let ids: std::collections::HashSet<_> = all.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids.len(), all.len(), "duplicate preset id");
         for old in ["win-chrome", "win-edge", "mac-m3-pro-mbp14", "linux-chrome"] {
-            assert!(ids.contains(old), "{old} must keep resolving for existing profiles");
+            assert!(
+                ids.contains(old),
+                "{old} must keep resolving for existing profiles"
+            );
         }
         assert!(all.len() >= 30, "only {} presets", all.len());
     }

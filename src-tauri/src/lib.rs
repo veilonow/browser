@@ -1223,6 +1223,11 @@ async fn account_overview() -> Result<serde_json::Value, String> {
 }
 
 #[tauri::command]
+async fn account_fp_catalog() -> Result<license::FpCatalogSync, String> {
+    license::sync_fp_catalog().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 async fn account_buy_premium(codes: Vec<String>) -> Result<license::PremiumPurchase, String> {
     license::buy_premium(codes)
         .await
@@ -1402,6 +1407,7 @@ pub fn run() {
             account_logout,
             account_veilo_proxies,
             account_premium_fingerprints,
+            account_fp_catalog,
             runtime::engine_builds,
             firefox_builds,
             traffic_open,
