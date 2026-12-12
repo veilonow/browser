@@ -24,15 +24,65 @@ pub struct MobileDevice {
 const IOS_UA: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.3 Mobile/15E148 Safari/604.1";
 const IPADOS_UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.3 Safari/605.1.15";
 
-const fn ios(id: &'static str, label: &'static str, width: u32, height: u32, dpr: f32) -> MobileDevice {
-    MobileDevice { id, label, os: "iOS", width, height, dpr, cores: 6, gpu_vendor: "Apple Inc.", gpu_renderer: "Apple GPU", model: "", ipad: false }
+const fn ios(
+    id: &'static str,
+    label: &'static str,
+    width: u32,
+    height: u32,
+    dpr: f32,
+) -> MobileDevice {
+    MobileDevice {
+        id,
+        label,
+        os: "iOS",
+        width,
+        height,
+        dpr,
+        cores: 6,
+        gpu_vendor: "Apple Inc.",
+        gpu_renderer: "Apple GPU",
+        model: "",
+        ipad: false,
+    }
 }
 const fn ipad(id: &'static str, label: &'static str, width: u32, height: u32) -> MobileDevice {
-    MobileDevice { id, label, os: "iOS", width, height, dpr: 2.0, cores: 8, gpu_vendor: "Apple Inc.", gpu_renderer: "Apple GPU", model: "", ipad: true }
+    MobileDevice {
+        id,
+        label,
+        os: "iOS",
+        width,
+        height,
+        dpr: 2.0,
+        cores: 8,
+        gpu_vendor: "Apple Inc.",
+        gpu_renderer: "Apple GPU",
+        model: "",
+        ipad: true,
+    }
 }
-const fn android(id: &'static str, label: &'static str, model: &'static str, width: u32, height: u32, dpr: f32,
-                 gpu_vendor: &'static str, gpu_renderer: &'static str) -> MobileDevice {
-    MobileDevice { id, label, os: "Android", width, height, dpr, cores: 8, gpu_vendor, gpu_renderer, model, ipad: false }
+const fn android(
+    id: &'static str,
+    label: &'static str,
+    model: &'static str,
+    width: u32,
+    height: u32,
+    dpr: f32,
+    gpu_vendor: &'static str,
+    gpu_renderer: &'static str,
+) -> MobileDevice {
+    MobileDevice {
+        id,
+        label,
+        os: "Android",
+        width,
+        height,
+        dpr,
+        cores: 8,
+        gpu_vendor,
+        gpu_renderer,
+        model,
+        ipad: false,
+    }
 }
 
 pub const DEVICES: &[MobileDevice] = &[
@@ -78,30 +128,246 @@ pub const DEVICES: &[MobileDevice] = &[
     ipad("ipad-mini-7", "iPad mini (A17 Pro)", 744, 1133),
     ipad("ipad-mini-6", "iPad mini (6th gen)", 744, 1133),
     // Samsung models are the Snapdragon variants, so the Adreno GPU matches the model.
-    android("pixel-9", "Google Pixel 9", "Pixel 9", 412, 924, 2.625, "ARM", "Mali-G715"),
-    android("pixel-8a", "Google Pixel 8a", "Pixel 8a", 412, 915, 2.625, "ARM", "Mali-G715"),
-    android("pixel-8", "Google Pixel 8", "Pixel 8", 412, 915, 2.625, "ARM", "Mali-G715"),
-    android("pixel-7-pro", "Google Pixel 7 Pro", "Pixel 7 Pro", 412, 892, 3.5, "ARM", "Mali-G710"),
-    android("pixel-7a", "Google Pixel 7a", "Pixel 7a", 412, 915, 2.625, "ARM", "Mali-G710"),
-    android("pixel-7", "Google Pixel 7", "Pixel 7", 412, 915, 2.625, "ARM", "Mali-G710"),
-    android("pixel-6a", "Google Pixel 6a", "Pixel 6a", 412, 915, 2.625, "ARM", "Mali-G78"),
-    android("pixel-6", "Google Pixel 6", "Pixel 6", 412, 915, 2.625, "ARM", "Mali-G78"),
-    android("galaxy-s25-ultra", "Samsung Galaxy S25 Ultra", "SM-S938B", 412, 891, 3.5, "Qualcomm", "Adreno (TM) 830"),
-    android("galaxy-s25", "Samsung Galaxy S25", "SM-S931B", 360, 780, 3.0, "Qualcomm", "Adreno (TM) 830"),
-    android("galaxy-s24-ultra", "Samsung Galaxy S24 Ultra", "SM-S928B", 384, 832, 3.75, "Qualcomm", "Adreno (TM) 750"),
-    android("galaxy-s24", "Samsung Galaxy S24", "SM-S921U", 360, 780, 3.0, "Qualcomm", "Adreno (TM) 750"),
-    android("galaxy-s23-ultra", "Samsung Galaxy S23 Ultra", "SM-S918B", 384, 824, 3.75, "Qualcomm", "Adreno (TM) 740"),
-    android("galaxy-s23", "Samsung Galaxy S23", "SM-S911B", 360, 780, 3.0, "Qualcomm", "Adreno (TM) 740"),
-    android("galaxy-s22-ultra", "Samsung Galaxy S22 Ultra", "SM-S908U", 384, 854, 3.75, "Qualcomm", "Adreno (TM) 730"),
-    android("galaxy-s22", "Samsung Galaxy S22", "SM-S901U", 360, 780, 3.0, "Qualcomm", "Adreno (TM) 730"),
-    android("galaxy-s21", "Samsung Galaxy S21", "SM-G991U", 360, 800, 3.0, "Qualcomm", "Adreno (TM) 660"),
-    android("galaxy-a54", "Samsung Galaxy A54", "SM-A546B", 412, 892, 2.625, "ARM", "Mali-G68"),
-    android("galaxy-a35", "Samsung Galaxy A35", "SM-A356B", 412, 892, 2.625, "ARM", "Mali-G68"),
-    android("galaxy-a53", "Samsung Galaxy A53", "SM-A536B", 412, 915, 2.625, "ARM", "Mali-G68"),
-    android("galaxy-a52", "Samsung Galaxy A52", "SM-A525F", 412, 915, 2.625, "Qualcomm", "Adreno (TM) 618"),
-    android("redmi-note-13", "Xiaomi Redmi Note 13", "23129RAA4G", 393, 873, 2.75, "Qualcomm", "Adreno (TM) 610"),
-    android("redmi-note-12", "Xiaomi Redmi Note 12", "23021RAAEG", 393, 873, 2.75, "Qualcomm", "Adreno (TM) 610"),
-    android("oneplus-nord-ce3-lite", "OnePlus Nord CE 3 Lite", "CPH2465", 412, 915, 2.625, "Qualcomm", "Adreno (TM) 619"),
+    android(
+        "pixel-9",
+        "Google Pixel 9",
+        "Pixel 9",
+        412,
+        924,
+        2.625,
+        "ARM",
+        "Mali-G715",
+    ),
+    android(
+        "pixel-8a",
+        "Google Pixel 8a",
+        "Pixel 8a",
+        412,
+        915,
+        2.625,
+        "ARM",
+        "Mali-G715",
+    ),
+    android(
+        "pixel-8",
+        "Google Pixel 8",
+        "Pixel 8",
+        412,
+        915,
+        2.625,
+        "ARM",
+        "Mali-G715",
+    ),
+    android(
+        "pixel-7-pro",
+        "Google Pixel 7 Pro",
+        "Pixel 7 Pro",
+        412,
+        892,
+        3.5,
+        "ARM",
+        "Mali-G710",
+    ),
+    android(
+        "pixel-7a",
+        "Google Pixel 7a",
+        "Pixel 7a",
+        412,
+        915,
+        2.625,
+        "ARM",
+        "Mali-G710",
+    ),
+    android(
+        "pixel-7",
+        "Google Pixel 7",
+        "Pixel 7",
+        412,
+        915,
+        2.625,
+        "ARM",
+        "Mali-G710",
+    ),
+    android(
+        "pixel-6a",
+        "Google Pixel 6a",
+        "Pixel 6a",
+        412,
+        915,
+        2.625,
+        "ARM",
+        "Mali-G78",
+    ),
+    android(
+        "pixel-6",
+        "Google Pixel 6",
+        "Pixel 6",
+        412,
+        915,
+        2.625,
+        "ARM",
+        "Mali-G78",
+    ),
+    android(
+        "galaxy-s25-ultra",
+        "Samsung Galaxy S25 Ultra",
+        "SM-S938B",
+        412,
+        891,
+        3.5,
+        "Qualcomm",
+        "Adreno (TM) 830",
+    ),
+    android(
+        "galaxy-s25",
+        "Samsung Galaxy S25",
+        "SM-S931B",
+        360,
+        780,
+        3.0,
+        "Qualcomm",
+        "Adreno (TM) 830",
+    ),
+    android(
+        "galaxy-s24-ultra",
+        "Samsung Galaxy S24 Ultra",
+        "SM-S928B",
+        384,
+        832,
+        3.75,
+        "Qualcomm",
+        "Adreno (TM) 750",
+    ),
+    android(
+        "galaxy-s24",
+        "Samsung Galaxy S24",
+        "SM-S921U",
+        360,
+        780,
+        3.0,
+        "Qualcomm",
+        "Adreno (TM) 750",
+    ),
+    android(
+        "galaxy-s23-ultra",
+        "Samsung Galaxy S23 Ultra",
+        "SM-S918B",
+        384,
+        824,
+        3.75,
+        "Qualcomm",
+        "Adreno (TM) 740",
+    ),
+    android(
+        "galaxy-s23",
+        "Samsung Galaxy S23",
+        "SM-S911B",
+        360,
+        780,
+        3.0,
+        "Qualcomm",
+        "Adreno (TM) 740",
+    ),
+    android(
+        "galaxy-s22-ultra",
+        "Samsung Galaxy S22 Ultra",
+        "SM-S908U",
+        384,
+        854,
+        3.75,
+        "Qualcomm",
+        "Adreno (TM) 730",
+    ),
+    android(
+        "galaxy-s22",
+        "Samsung Galaxy S22",
+        "SM-S901U",
+        360,
+        780,
+        3.0,
+        "Qualcomm",
+        "Adreno (TM) 730",
+    ),
+    android(
+        "galaxy-s21",
+        "Samsung Galaxy S21",
+        "SM-G991U",
+        360,
+        800,
+        3.0,
+        "Qualcomm",
+        "Adreno (TM) 660",
+    ),
+    android(
+        "galaxy-a54",
+        "Samsung Galaxy A54",
+        "SM-A546B",
+        412,
+        892,
+        2.625,
+        "ARM",
+        "Mali-G68",
+    ),
+    android(
+        "galaxy-a35",
+        "Samsung Galaxy A35",
+        "SM-A356B",
+        412,
+        892,
+        2.625,
+        "ARM",
+        "Mali-G68",
+    ),
+    android(
+        "galaxy-a53",
+        "Samsung Galaxy A53",
+        "SM-A536B",
+        412,
+        915,
+        2.625,
+        "ARM",
+        "Mali-G68",
+    ),
+    android(
+        "galaxy-a52",
+        "Samsung Galaxy A52",
+        "SM-A525F",
+        412,
+        915,
+        2.625,
+        "Qualcomm",
+        "Adreno (TM) 618",
+    ),
+    android(
+        "redmi-note-13",
+        "Xiaomi Redmi Note 13",
+        "23129RAA4G",
+        393,
+        873,
+        2.75,
+        "Qualcomm",
+        "Adreno (TM) 610",
+    ),
+    android(
+        "redmi-note-12",
+        "Xiaomi Redmi Note 12",
+        "23021RAAEG",
+        393,
+        873,
+        2.75,
+        "Qualcomm",
+        "Adreno (TM) 610",
+    ),
+    android(
+        "oneplus-nord-ce3-lite",
+        "OnePlus Nord CE 3 Lite",
+        "CPH2465",
+        412,
+        915,
+        2.625,
+        "Qualcomm",
+        "Adreno (TM) 619",
+    ),
 ];
 
 pub fn device(id: &str) -> Option<&'static MobileDevice> {
@@ -110,24 +376,71 @@ pub fn device(id: &str) -> Option<&'static MobileDevice> {
 
 /// The mobile device a stored profile runs as, if any.
 pub fn device_of(cfg: &Map<String, Value>) -> Option<&'static MobileDevice> {
-    cfg.get("mobile").and_then(|m| m.get("device")).and_then(Value::as_str).and_then(device)
+    cfg.get("mobile")
+        .and_then(|m| m.get("device"))
+        .and_then(Value::as_str)
+        .and_then(device)
+}
+
+/// A phone/tablet to render — from the built-in table OR a self-describing config,
+/// so premium/custom devices the app has never seen still get the right screen, UA,
+/// touch and GPU. Owned so it can be built at runtime from a profile's `mobile` block.
+pub struct MobileView {
+    pub os: String,
+    pub width: u32,
+    pub height: u32,
+    pub dpr: f32,
+    pub cores: u32,
+    pub gpu_vendor: String,
+    pub gpu_renderer: String,
+    pub model: String,
+    pub ipad: bool,
+}
+
+/// Build a view from a profile's self-describing `mobile` block (needs width + height).
+/// Returns None for the built-in form (`mobile: { device: "<id>" }`), which device_of handles.
+pub fn view_from_cfg(cfg: &Map<String, Value>) -> Option<MobileView> {
+    let m = cfg.get("mobile")?.as_object()?;
+    let width = m.get("width")?.as_u64()? as u32;
+    let height = m.get("height")?.as_u64()? as u32;
+    if width == 0 || height == 0 {
+        return None;
+    }
+    Some(MobileView {
+        os: m.get("os").and_then(Value::as_str).unwrap_or("Android").to_string(),
+        width,
+        height,
+        dpr: m.get("dpr").and_then(Value::as_f64).unwrap_or(3.0) as f32,
+        cores: m.get("cores").and_then(Value::as_u64).unwrap_or(8) as u32,
+        gpu_vendor: m.get("gpu_vendor").and_then(Value::as_str).unwrap_or("Qualcomm").to_string(),
+        gpu_renderer: m.get("gpu_renderer").and_then(Value::as_str).unwrap_or("Adreno (TM) 740").to_string(),
+        model: m.get("model").and_then(Value::as_str).unwrap_or("").to_string(),
+        ipad: m.get("ipad").and_then(Value::as_bool).unwrap_or(false),
+    })
 }
 
 impl MobileDevice {
-    pub fn user_agent(&self) -> String {
-        match self.os {
-            "iOS" if self.ipad => IPADOS_UA.to_string(),
-            "iOS" => IOS_UA.to_string(),
-            _ => format!(
-                "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Mobile Safari/537.36",
-                crate::engine::ENGINE_VERSION.split('.').next().unwrap_or("148")
-            ),
+    pub fn view(&self) -> MobileView {
+        MobileView {
+            os: self.os.to_string(),
+            width: self.width,
+            height: self.height,
+            dpr: self.dpr,
+            cores: self.cores,
+            gpu_vendor: self.gpu_vendor.to_string(),
+            gpu_renderer: self.gpu_renderer.to_string(),
+            model: self.model.to_string(),
+            ipad: self.ipad,
         }
     }
 
     /// Library payload; `mobile.device` is what launch looks up.
     pub fn preset_payload(&self) -> Value {
-        let platform = match self.os { "iOS" if self.ipad => "MacIntel", "iOS" => "iPhone", _ => "Android" };
+        let platform = match self.os {
+            "iOS" if self.ipad => "MacIntel",
+            "iOS" => "iPhone",
+            _ => "Android",
+        };
         let mut p = json!({
             "name": self.label,
             "navigator": { "platform": platform, "hardware_concurrency": self.cores },
@@ -139,6 +452,20 @@ impl MobileDevice {
             p["client_hints"] = json!({ "brand": "Chrome" });
         }
         p
+    }
+
+}
+
+impl MobileView {
+    pub fn user_agent(&self) -> String {
+        match self.os.as_str() {
+            "iOS" if self.ipad => IPADOS_UA.to_string(),
+            "iOS" => IOS_UA.to_string(),
+            _ => format!(
+                "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{}.0.0.0 Mobile Safari/537.36",
+                crate::engine::ENGINE_VERSION.split('.').next().unwrap_or("148")
+            ),
+        }
     }
 
     /// Switches added on top of the engine's: the device's UA and a phone-sized window.
@@ -156,13 +483,14 @@ impl MobileDevice {
         let is_ios = self.os == "iOS";
         let cfg = json!({
             "ua": self.user_agent(),
-            "platform": match self.os { "iOS" if self.ipad => "MacIntel", "iOS" => "iPhone", _ => "Linux armv81" },
+            "platform": match self.os.as_str() { "iOS" if self.ipad => "MacIntel", "iOS" => "iPhone", _ => "Linux armv81" },
             "vendor": if is_ios { "Apple Computer, Inc." } else { "Google Inc." },
             "width": self.width, "height": self.height, "dpr": self.dpr,
             "cores": self.cores, "ios": is_ios, "model": self.model,
             "major": crate::engine::ENGINE_VERSION.split('.').next().unwrap_or("148"),
         });
-        format!(r#"(() => {{
+        format!(
+            r#"(() => {{
   const D = {cfg};
   // Getters must print like native ones; chain onto Function.prototype.toString.
   const fakes = new WeakMap();
@@ -220,7 +548,8 @@ impl MobileDevice {
   fakes.set(matchMedia, "function matchMedia() {{ [native code] }}");
   window.matchMedia = matchMedia;
 }})();
-"#)
+"#
+        )
     }
 }
 
@@ -230,7 +559,7 @@ mod tests {
 
     #[test]
     fn iphone_runs_with_safari_ua_and_phone_window() {
-        let d = device("iphone-15").unwrap();
+        let d = device("iphone-15").unwrap().view();
         let args = d.launch_args();
         assert_eq!(args[0], format!("--user-agent={IOS_UA}"));
         assert_eq!(args[1], "--window-size=393,940");
@@ -242,7 +571,7 @@ mod tests {
 
     #[test]
     fn android_ua_uses_the_engine_major_and_reduced_form() {
-        let d = device("pixel-8").unwrap();
+        let d = device("pixel-8").unwrap().view();
         let major = crate::engine::ENGINE_VERSION.split('.').next().unwrap();
         assert_eq!(d.user_agent(), format!(
             "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{major}.0.0.0 Mobile Safari/537.36"));
@@ -252,14 +581,36 @@ mod tests {
     #[test]
     fn ipad_reports_a_mac_with_touch_like_real_ipados() {
         let d = device("ipad-pro-13-m4").unwrap();
-        assert!(d.user_agent().contains("Macintosh"));
+        assert!(d.view().user_agent().contains("Macintosh"));
         assert_eq!(d.preset_payload()["navigator"]["platform"], "MacIntel");
     }
 
     #[test]
     fn stored_profile_finds_its_device() {
         let cfg = device("galaxy-s24").unwrap().preset_payload();
-        assert_eq!(device_of(cfg.as_object().unwrap()).unwrap().label, "Samsung Galaxy S24");
+        assert_eq!(
+            device_of(cfg.as_object().unwrap()).unwrap().label,
+            "Samsung Galaxy S24"
+        );
+    }
+
+    #[test]
+    fn self_describing_mobile_config_renders_without_a_builtin() {
+        // A premium/custom phone the built-in table has never heard of.
+        let cfg = json!({ "mobile": {
+            "os": "Android", "model": "Pixel 8 Pro", "width": 448, "height": 998,
+            "dpr": 3.0, "cores": 8, "gpu_vendor": "Qualcomm", "gpu_renderer": "Adreno (TM) 750"
+        }});
+        let obj = cfg.as_object().unwrap();
+        assert!(device_of(obj).is_none(), "not in the built-in table");
+        let v = view_from_cfg(obj).expect("built from the self-describing block");
+        assert_eq!(v.launch_args()[1], "--window-size=448,1086");
+        let js = v.page_script();
+        assert!(js.contains(r#""model":"Pixel 8 Pro""#), "{js}");
+        assert!(js.contains(r#""width":448"#), "{js}");
+        // The built-in form (device id only) is NOT self-describing — device_of handles it.
+        let builtin = device("galaxy-s24").unwrap().preset_payload();
+        assert!(view_from_cfg(builtin.as_object().unwrap()).is_none());
     }
 }
 
@@ -270,7 +621,7 @@ mod sample {
     #[ignore]
     fn print_page_script() {
         let id = std::env::var("VEILO_MOBILE_JS").unwrap();
-        print!("{}", super::device(&id).unwrap().page_script());
+        print!("{}", super::device(&id).unwrap().view().page_script());
     }
 }
 

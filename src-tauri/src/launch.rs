@@ -14,7 +14,10 @@ pub struct LaunchOutcome {
 
 /// Resolve the browser executable: Settings override, then the downloaded engine.
 pub fn resolve_binary() -> Result<PathBuf> {
-    if let Some(p) = settings::load()?.browser_path.filter(|p| !p.trim().is_empty()) {
+    if let Some(p) = settings::load()?
+        .browser_path
+        .filter(|p| !p.trim().is_empty())
+    {
         let pb = PathBuf::from(p);
         if pb.exists() {
             return Ok(pb);
@@ -36,7 +39,10 @@ pub async fn launch_profile(
     crate::license::ensure_can_launch()?;
     let stored = profile::load_raw(profile_id)?;
     let firefox = crate::firefox::is_firefox(&stored.config);
-    anyhow::ensure!(!(firefox && enable_cdp), "Automation (CDP) works with Chromium-family profiles only, not Firefox.");
+    anyhow::ensure!(
+        !(firefox && enable_cdp),
+        "Automation (CDP) works with Chromium-family profiles only, not Firefox."
+    );
     let udd = profile::user_data_dir(profile_id)?;
 
     // Stored proxy by id, else ephemeral inline (quick profiles, not in store).
@@ -61,16 +67,31 @@ pub async fn launch_profile(
     raw.remove("_meta");
     resolve_auto_fields(&mut raw, engine_proxy.as_ref()).await;
     if firefox {
-        return launch_firefox(profile_id, &stored, &raw, &udd, engine_proxy.as_ref(), tunnel, headless).await;
+        return launch_firefox(
+            profile_id,
+            &stored,
+            &raw,
+            &udd,
+            engine_proxy.as_ref(),
+            tunnel,
+            headless,
+        )
+        .await;
     }
 
     // A profile can run on an older real engine so its browser version is genuine.
-    let bin = crate::runtime::ensure_engine(crate::engine::wanted_major(&stored.config).as_deref()).await?;
+    let bin = crate::runtime::ensure_engine(crate::engine::wanted_major(&stored.config).as_deref())
+        .await?;
     let mut cmd = tokio::process::Command::new(&bin);
     cmd.args(crate::engine::fingerprint_args(&raw, profile_id));
     cmd.arg(format!("--user-data-dir={}", udd.display()));
     // Window title shows the profile, so several open profiles can be told apart.
-    if let Some(name) = stored.config.get("name").and_then(|v| v.as_str()).filter(|s| !s.trim().is_empty()) {
+    if let Some(name) = stored
+        .config
+        .get("name")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+    {
         cmd.arg(format!("--window-name={}", name.trim()));
     }
     cmd.arg("--no-first-run");
@@ -80,29 +101,47 @@ pub async fn launch_profile(
     let mut ext_dirs: Vec<PathBuf> = Vec::new();
     // Phones need the profile extension on every OS: it carries the device's screen,
     // touch and platform as well as its GPU.
-    let phone = crate::mobile::device_of(&raw);
-    if let Some(d) = phone {
+    // Built-in device by id, or a self-describing mobile block (premium/custom phones).
+    let phone = crate::mobile::device_of(&raw)
+        .map(|d| d.view())
+        .or_else(|| crate::mobile::view_from_cfg(&raw));
+    if let Some(d) = &phone {
         cmd.args(d.launch_args());
-        ext_dirs.push(crate::gpu_override::write_extension_with(&udd, d.gpu_vendor, d.gpu_renderer, &d.page_script())?);
+        ext_dirs.push(crate::gpu_override::write_extension_with(
+            &udd,
+            &d.gpu_vendor,
+            &d.gpu_renderer,
+            &d.page_script(),
+        )?);
         cmd.arg("--disable-features=WebGPU");
     }
     // The engine spoofs GPU strings only on Linux; elsewhere a profile extension does it,
     // and WebGPU (which would report the real adapter) is switched off.
     if phone.is_none() && !cfg!(target_os = "linux") && crate::engine::gpu_spoofing_on(&raw) {
         // A preset's own card (Mac models, premium devices) wins over the seed's pick.
-        let pinned = raw.get("gpu").and_then(|g| Some((g["vendor"].as_str()?, g["renderer"].as_str()?)));
-        let (vendor, renderer) = pinned.unwrap_or_else(|| crate::gpu_override::gpu_for(
-            crate::engine::seed_of(&raw, profile_id),
-            crate::engine::platform_of(&raw),
-        ));
-        ext_dirs.push(crate::gpu_override::write_extension(&udd, vendor, renderer)?);
+        let pinned = raw
+            .get("gpu")
+            .and_then(|g| Some((g["vendor"].as_str()?, g["renderer"].as_str()?)));
+        let (vendor, renderer) = pinned.unwrap_or_else(|| {
+            crate::gpu_override::gpu_for(
+                crate::engine::seed_of(&raw, profile_id),
+                crate::engine::platform_of(&raw),
+            )
+        });
+        ext_dirs.push(crate::gpu_override::write_extension(
+            &udd, vendor, renderer,
+        )?);
         cmd.arg("--disable-features=WebGPU");
     }
     // Curated catalog extensions (Cookie-Editor, etc.) — only ones already unpacked,
     // so a launch never blocks on the network.
     ext_dirs.extend(crate::extensions::cached_enabled_dirs());
     if !ext_dirs.is_empty() {
-        let joined = ext_dirs.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join(",");
+        let joined = ext_dirs
+            .iter()
+            .map(|p| p.display().to_string())
+            .collect::<Vec<_>>()
+            .join(",");
         cmd.arg(format!("--load-extension={joined}"));
     }
     // Fixed OSCrypt keys so cookies.rs can read and write the cookie store.
@@ -133,7 +172,12 @@ pub async fn launch_profile(
 
     // Land interactive profiles on the Veilo profile-check page (opt-out in Settings).
     // Skipped for headless and automation (CDP) launches so it never disrupts scripts.
-    if !headless && !enable_cdp && settings::load().map(|s| s.open_check_on_launch).unwrap_or(true) {
+    if !headless
+        && !enable_cdp
+        && settings::load()
+            .map(|s| s.open_check_on_launch)
+            .unwrap_or(true)
+    {
         cmd.arg("https://veilonow.io/check");
     }
 
@@ -184,7 +228,10 @@ async fn launch_firefox(
     let exe = crate::firefox::ensure(build).await?;
     let dir = crate::firefox::profile_dir(udd);
     std::fs::create_dir_all(&dir)?;
-    let lang = raw.get("navigator").and_then(|n| n.get("language")).and_then(|v| v.as_str());
+    let lang = raw
+        .get("navigator")
+        .and_then(|n| n.get("language"))
+        .and_then(|v| v.as_str());
     std::fs::write(dir.join("user.js"), crate::firefox::user_js(proxy, lang))?;
 
     let mut cmd = tokio::process::Command::new(&exe);
@@ -192,7 +239,9 @@ async fn launch_firefox(
     if headless {
         cmd.arg("--headless");
     }
-    for (k, v) in crate::firefox::config_env(&crate::firefox::camou_config(raw, profile_id, build.major)) {
+    for (k, v) in
+        crate::firefox::config_env(&crate::firefox::camou_config(raw, profile_id, build.major))
+    {
         cmd.env(k, v);
     }
     cmd.stdout(Stdio::null()).stderr(Stdio::null());
