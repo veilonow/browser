@@ -3130,3 +3130,7 @@ button.status-pill.status-link:active { transform: translateY(1px); }
 .pd-ua { font-weight: 400 !important; line-height: 1.35; }
 .pdetail-foot { display: flex; align-items: center; gap: 8px; padding-top: 12px; border-top: 1px solid var(--border); flex-wrap: wrap; }
 .pdetail-foot .btn-launch { min-width: 90px; }
+
+/* ---- Premium tab star ---- */
+.nav-star { margin-left: 4px; color: #f5b301; font-size: 12px; line-height: 1; filter: drop-shadow(0 0 4px rgba(245,179,1,.5)); }
+.h1-star { color: #f5b301; filter: drop-shadow(0 0 6px rgba(245,179,1,.5)); }

@@ -273,7 +273,7 @@ type ApiInfo = {
   base_url: string;
   token: string;
 };
-type Section = "browsers" | "android" | "iphone" | "traffic" | "proxies" | "fingerprints" | "androidTemplates" | "account" | "settings" | "extensions" | "warmup" | "trash";
+type Section = "browsers" | "android" | "iphone" | "traffic" | "proxies" | "fingerprints" | "premium" | "androidTemplates" | "account" | "settings" | "extensions" | "warmup" | "trash";
 type AndroidManagerStatus = { running: boolean; pid: number | null; base_url: string; config_path: string };
 type AndroidHostCheck = { name: string; ok: boolean; detail: string };
 type AndroidValidation = { ok: boolean; runtime?: string; checks: AndroidHostCheck[] };
@@ -801,6 +801,7 @@ export default function App() {
             {section === "traffic" && features.includes("traffic") && <TrafficView />}
             {section === "proxies" && <ProxiesView />}
             {section === "fingerprints" && <FingerprintsView />}
+            {section === "premium" && <FingerprintsView premium />}
             {section === "androidTemplates" && features.includes("android") && <AndroidTemplatesView onOpenAndroid={() => setSection("android")} />}
             {section === "account" && <AccountView onOpenFingerprints={() => setSection("fingerprints")} />}
             {section === "settings" && <SettingsView />}
@@ -829,7 +830,7 @@ function Sidebar({
   vibe: Vibe;
   setVibe: (v: Vibe) => void;
 }) {
-  const sections: { label: string; items: { id: Section; label: string; svg: ReactNode }[] }[] = [
+  const sections: { label: string; items: { id: Section; label: string; svg: ReactNode; star?: boolean }[] }[] = [
     {
       label: "Workspace",
       items: [
@@ -844,6 +845,7 @@ function Sidebar({
       label: "Library",
       items: [
         { id: "fingerprints", label: "Fingerprints", svg: <IconHex /> },
+        { id: "premium" as Section, label: "Premium", svg: <IconHex />, star: true },
         ...(android ? [{ id: "androidTemplates" as Section, label: "Android", svg: <IconPhone /> }] : []),
       ],
     },
@@ -896,6 +898,7 @@ function Sidebar({
               >
                 <span className="nav-icon">{it.svg}</span>
                 <span>{it.label}</span>
+                {it.star && <span className="nav-star" title="Premium — copy a specific real computer">★</span>}
                 {section === it.id && <span className="nav-active-dot" />}
               </button>
             ))}
@@ -4887,7 +4890,7 @@ function ProxyEditor({ initial, onClose }: { initial: ProxyEntry; onClose: () =>
   );
 }
 
-function FingerprintsView() {
+function FingerprintsView({ premium = false }: { premium?: boolean }) {
   const [items, setItems] = useState<FingerprintEntry[]>([]);
   const [importerOpen, setImporterOpen] = useState(false);
 
@@ -4950,37 +4953,47 @@ function FingerprintsView() {
 
   return (
     <section className="page">
-      <Topbar crumbs={["Library", "Fingerprints"]} search="" onSearch={() => {}} />
+      <Topbar crumbs={["Library", premium ? "Premium" : "Fingerprints"]} search="" onSearch={() => {}} />
       <div className="page-title">
-        <h1>Fingerprint Library</h1>
+        <h1>{premium ? <>Premium Fingerprints <span className="h1-star">★</span></> : "Fingerprint Library"}</h1>
         <div className="page-actions">
-          <button
-            className="btn-ghost"
-            onClick={async () => {
-              try {
-                const path = await invoke<string>("fingerprint_dir");
-                // Reveal folder via tauri-plugin-opener.
-                await openPath(path);
-              } catch (e) { toast.err(String(e)); }
-            }}
-            title="Reveal the on-disk library folder; drop JSONs here to add them"
-          >
-            <Icon.Folder /> Library folder
-          </button>
-          <button className="btn-ghost" onClick={importJsonFile}><Icon.Folder /> Import from file</button>
+          {!premium && (
+            <>
+              <button
+                className="btn-ghost"
+                onClick={async () => {
+                  try {
+                    const path = await invoke<string>("fingerprint_dir");
+                    // Reveal folder via tauri-plugin-opener.
+                    await openPath(path);
+                  } catch (e) { toast.err(String(e)); }
+                }}
+                title="Reveal the on-disk library folder; drop JSONs here to add them"
+              >
+                <Icon.Folder /> Library folder
+              </button>
+              <button className="btn-ghost" onClick={importJsonFile}><Icon.Folder /> Import from file</button>
+            </>
+          )}
           <button className="btn-ghost" onClick={openShop}>Buy premium</button>
           <button className="btn-primary" onClick={getPremium}>Get my premium fingerprints</button>
         </div>
       </div>
       <p className="muted small" style={{ marginBottom: 14 }}>
-        Free device presets plus any premium fingerprints you bought on veilonow.io. Pick one in the
-        profile editor's <strong>Device preset</strong>. Premium ones copy a real computer, with its own
-        graphics card, CPU and Windows version.
+        {premium ? (
+          <>Premium fingerprints copy a <strong>specific real computer</strong> — its exact graphics card, CPU
+          and Windows version — so profiles look like genuine, named machines. Buy them from your wallet, then
+          pick one in the profile editor's <strong>Device preset</strong>.</>
+        ) : (
+          <>Free device presets plus any premium fingerprints you bought on veilonow.io. Pick one in the
+          profile editor's <strong>Device preset</strong>. Premium ones copy a real computer, with its own
+          graphics card, CPU and Windows version.</>
+        )}
       </p>
-      {items.length === 0 ? (
+      {!premium && items.length === 0 ? (
         <div className="empty">Library is empty — click "Import from file" or "Paste JSON".</div>
       ) : (
-        <LibraryGroups items={items} onUse={use} onRemove={remove} onBuy={openShop} />
+        <LibraryGroups items={items} onUse={use} onRemove={remove} onBuy={openShop} premiumOnly={premium} />
       )}
       {shopOv && (
         <PremiumShop overview={shopOv} onClose={() => setShopOv(null)} onBought={reload} />
@@ -4994,14 +5007,18 @@ function FingerprintsView() {
 
 /// Library entries grouped by OS (macOS → Windows → Linux → other).
 function LibraryGroups({
-  items, onUse, onRemove, onBuy,
+  items, onUse, onRemove, onBuy, premiumOnly = false,
 }: {
   items: FingerprintEntry[];
   onUse: (id: string) => void;
   onRemove: (id: string) => void;
   onBuy: () => void;
+  premiumOnly?: boolean;
 }) {
-  const sections = useMemo(() => librarySections(items), [items]);
+  const sections = useMemo(() => {
+    const s = librarySections(items);
+    return premiumOnly ? s.filter((g) => g.kind === "premium") : s;
+  }, [items, premiumOnly]);
   const title = (k: string, kind: string) =>
     kind === "premium" ? "My premium fingerprints" : kind === "imported" ? "My imported fingerprints" : `${k} presets`;
 
