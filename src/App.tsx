@@ -1170,6 +1170,21 @@ function BrowsersView() {
     return () => clearInterval(h);
   }, [running]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [viewMode, setViewMode] = useState<"list" | "cards">(
+    () => (localStorage.getItem("veilo-view") === "cards" ? "cards" : "list"),
+  );
+  const switchView = (m: "list" | "cards") => {
+    setViewMode(m);
+    try { localStorage.setItem("veilo-view", m); } catch { /* ignore */ }
+  };
+  // Profile clicked in card view: opens a brief detail panel.
+  const [detail, setDetail] = useState<ProfileMeta | null>(null);
+  const [detailStored, setDetailStored] = useState<any | null>(null);
+  const openDetail = async (p: ProfileMeta) => {
+    setDetail(p);
+    setDetailStored(null);
+    try { setDetailStored(await invoke<any>("profile_get", { id: p.id })); } catch { /* best effort */ }
+  };
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [fingerprints, setFingerprints] = useState<FingerprintEntry[]>([]);
   const [quickEdit, setQuickEdit] = useState<{ kind: "proxy" | "notes"; profile: ProfileMeta } | null>(null);
@@ -1598,8 +1613,16 @@ function BrowsersView() {
   };
 
   const newProfile = async () => {
+    // The inline editor lives in the list; creating always shows it there.
+    switchView("list");
     setDraft({ ...defaultForm(), name: randomPersonName(profiles.map((p) => p.name)) });
     setExpanded("__new__");
+  };
+  // Edit from the card detail panel: jump to the list and open the inline editor.
+  const editFromDetail = async (p: ProfileMeta) => {
+    setDetail(null);
+    switchView("list");
+    await expand(p.id);
   };
 
   const saveDraft = async () => {
@@ -1735,6 +1758,24 @@ function BrowsersView() {
               <button className="btn-ghost btn-sm" onClick={() => setSelected(new Set())}>Clear</button>
             </div>
           )}
+          <div className="view-toggle" role="group" aria-label="View mode">
+            <button
+              className={viewMode === "list" ? "active" : ""}
+              onClick={() => switchView("list")}
+              title="List view"
+              aria-label="List view"
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"><path d="M5 4h8M5 8h8M5 12h8"/><circle cx="2.2" cy="4" r=".6" fill="currentColor" stroke="none"/><circle cx="2.2" cy="8" r=".6" fill="currentColor" stroke="none"/><circle cx="2.2" cy="12" r=".6" fill="currentColor" stroke="none"/></svg>
+            </button>
+            <button
+              className={viewMode === "cards" ? "active" : ""}
+              onClick={() => switchView("cards")}
+              title="Card view"
+              aria-label="Card view"
+            >
+              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4"><rect x="2" y="2" width="5" height="5" rx="1"/><rect x="9" y="2" width="5" height="5" rx="1"/><rect x="2" y="9" width="5" height="5" rx="1"/><rect x="9" y="9" width="5" height="5" rx="1"/></svg>
+            </button>
+          </div>
           <button className="btn-ghost" onClick={bulkImport} title="Create profiles from exported JSON in the clipboard"><Icon.Download /> Import</button>
           <button className="btn-ghost" onClick={() => setTemplatePickerOpen(true)}><ShardMini /> From template</button>
           <button className="btn-primary" onClick={newProfile}>+ New profile</button>
@@ -1818,6 +1859,7 @@ function BrowsersView() {
         );
       })()}
 
+      {viewMode === "list" && (
       <div className="rows">
         <div className="rows-head t-cols">
           <div></div>
@@ -2005,6 +2047,76 @@ function BrowsersView() {
           </div>
         )}
       </div>
+      )}
+      {viewMode === "cards" && (
+        <div className="cards-grid">
+          {paged.map((p) => {
+            const px = p.proxy_id ? proxyMap[p.proxy_id] : null;
+            const isRunning = !!running[p.id];
+            const isSel = selected.has(p.id);
+            // Stable accent colour per profile, so cards are easy to tell apart.
+            const hue = [...p.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % 360;
+            return (
+              <div
+                key={p.id}
+                className={`pcard ${isRunning ? "pcard-running" : ""} ${p.pinned ? "pcard-pinned" : ""} ${isSel ? "pcard-sel" : ""}`}
+                style={{ ["--pcard-accent" as any]: `hsl(${hue} 72% 58%)`, ["--pcard-tint" as any]: `hsl(${hue} 72% 58% / 0.08)` }}
+                onClick={() => openDetail(p)}
+                onContextMenu={(e) => openProfileMenu(e, p)}
+              >
+                <div className="pcard-top">
+                  <span className={`pill-status ${isRunning ? "ps-on" : "ps-off"}`}><i className="dot" />{isRunning ? "Running" : "Idle"}</span>
+                  <input type="checkbox" checked={isSel} onClick={(e) => e.stopPropagation()} onChange={() => toggleSel(p.id)} />
+                </div>
+                <div className="pcard-name">{p.pinned && <span className="pin-mark" title="Pinned"><Icon.Pin2 /></span>}{p.name}</div>
+                <div className="pcard-sub mono">{p.id.slice(0, 8)}</div>
+                <div className="pcard-proxy">
+                  {px ? (
+                    <>
+                      <span className={`badge badge-${px.kind}`}>{px.kind}</span>
+                      {px.country && (<><CountryFlag cc={px.country} /><span className="flag">{px.country}</span></>)}
+                      <span className="mono small">{px.host}:{px.port}</span>
+                    </>
+                  ) : <span className="muted small">— direct —</span>}
+                </div>
+                {p.notes ? <div className="pcard-notes" title={p.notes}>{p.notes}</div> : null}
+                <div className="pcard-meta">
+                  <span className="muted small">{(() => { const live = isRunning ? Date.now() - running[p.id] : 0; const total = p.total_runtime_ms + live; return total > 0 ? fmtUptime(total) : "—"; })()}</span>
+                  <span className="muted small">{p.last_launched_at ? fmtTs(p.last_launched_at) : "never"}</span>
+                </div>
+                <div className="pcard-actions" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    className={`btn-launch ${isRunning ? "btn-launch-stop" : ""}`}
+                    onClick={() => startStop(p)}
+                    disabled={!isRunning && startBusy.has(p.id)}
+                  >
+                    {isRunning ? (
+                      <><span className="btn-launch-ico"><Icon.Stop size={10} /></span><span>Stop</span></>
+                    ) : startBusy.has(p.id) ? (
+                      <><span className="btn-launch-ico spin"><Icon.Play size={10} /></span><span>…</span></>
+                    ) : (
+                      <><span className="btn-launch-ico"><Icon.Play size={10} /></span><span>Start</span></>
+                    )}
+                  </button>
+                  <button className="icon-btn" onClick={() => editFromDetail(p)} title="Edit"><Icon.Edit /></button>
+                  <button className="icon-btn" onClick={(e) => openProfileMenu(e, p)} title="More actions"><Icon.More /></button>
+                </div>
+              </div>
+            );
+          })}
+          {visible.length === 0 && (
+            <div className="empty-rich" style={{ gridColumn: "1 / -1" }}>
+              <div className="empty-shard"><ShardLogo /></div>
+              <h3>No profiles yet</h3>
+              <p>Pick a fingerprint template to start from a curated real-Chrome snapshot, or build one from scratch.</p>
+              <div className="empty-cta">
+                <button className="btn-ghost" onClick={() => setTemplatePickerOpen(true)}><ShardMini /> From template</button>
+                <button className="btn-primary" onClick={newProfile}>+ New profile</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {pageCount > 1 && (
         <div className="pager">
           <button className="btn-ghost btn-sm" disabled={page <= 1}
@@ -2015,6 +2127,46 @@ function BrowsersView() {
         </div>
       )}
       {ctx.node}
+      {detail && (() => {
+        const p = detail;
+        const px = p.proxy_id ? proxyMap[p.proxy_id] : null;
+        const isRunning = !!running[p.id];
+        const fp = detailStored ? fingerprints.find((x) => x.id === detailStored?._meta?.gpu_preset_id) : null;
+        const ua = detailStored?.user_agent as string | undefined;
+        const tz = detailStored?.timezone as string | undefined;
+        const live = isRunning ? Date.now() - running[p.id] : 0;
+        const total = p.total_runtime_ms + live;
+        return (
+          <div className="dialog-bg" onClick={() => setDetail(null)}>
+            <div className="dialog pdetail" onClick={(e) => e.stopPropagation()}>
+              <header className="dialog-head">
+                <h2><ShardMini /> {p.name}</h2>
+                <button className="icon-btn" onClick={() => setDetail(null)}>✕</button>
+              </header>
+              <div className="pdetail-body">
+                <div className="pd-row"><span>Status</span><b><span className={`pill-status ${isRunning ? "ps-on" : "ps-off"}`}><i className="dot" />{isRunning ? "Running" : "Idle"}</span></b></div>
+                <div className="pd-row"><span>ID</span><b className="mono small">{p.id}</b></div>
+                {p.folder && <div className="pd-row"><span>Group</span><b>{p.folder}</b></div>}
+                <div className="pd-row"><span>Proxy</span><b>{px ? `${px.kind.toUpperCase()} · ${px.country ? px.country + " · " : ""}${px.host}:${px.port}` : "— direct —"}</b></div>
+                <div className="pd-row"><span>Device</span><b>{fp ? fp.label : (detailStored ? "Custom" : "…")}</b></div>
+                {fp && <div className="pd-row"><span>OS / GPU</span><b>{fp.platform} · {fp.gpu}</b></div>}
+                {tz && <div className="pd-row"><span>Time zone</span><b>{tz === AUTO_TZ ? "Auto — matches proxy" : tz}</b></div>}
+                {ua && <div className="pd-row"><span>User-Agent</span><b className="mono small pd-ua">{ua}</b></div>}
+                <div className="pd-row"><span>Created</span><b>{p.created_at ? fmtTs(p.created_at) : "—"}</b></div>
+                <div className="pd-row"><span>Last run</span><b>{p.last_launched_at ? fmtTs(p.last_launched_at) : "never"}</b></div>
+                <div className="pd-row"><span>Total uptime</span><b>{total > 0 ? fmtUptime(total) : "—"}</b></div>
+                {p.notes && <div className="pd-row"><span>Notes</span><b>{p.notes}</b></div>}
+              </div>
+              <div className="pdetail-foot">
+                <button className={`btn-launch ${isRunning ? "btn-launch-stop" : ""}`} onClick={() => startStop(p)}>{isRunning ? "Stop" : "Start"}</button>
+                <button className="btn-ghost" onClick={() => editFromDetail(p)}><Icon.Edit /> Edit</button>
+                <button className="btn-ghost" onClick={() => { cloneProfile(p.id); setDetail(null); }}><Icon.Clone /> Clone</button>
+                <button className="btn-ghost danger" onClick={() => { remove(p.id); setDetail(null); }}><Icon.Trash /> Delete</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
       {quickEdit && (
         <QuickEditDialog
           kind={quickEdit.kind}
