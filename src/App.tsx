@@ -730,7 +730,10 @@ export default function App() {
   // Invite-only pages the shop turned on for this account (Admin → Accounts → "iPhone beta").
   const [features, setFeatures] = useState<string[]>([]);
   useEffect(() => {
-    const load = () => invoke<AccountStatus>("account_status").then((s) => setFeatures(s.features ?? [])).catch(() => {});
+    const load = () => {
+      invoke<AccountStatus>("account_status").then((s) => setFeatures(s.features ?? [])).catch(() => {});
+      invoke("account_report_version").catch(() => {});
+    };
     load();
     const t = window.setInterval(load, 60_000);
     window.addEventListener(ACCOUNT_CHANGED, load);

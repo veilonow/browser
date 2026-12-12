@@ -1228,6 +1228,11 @@ async fn account_fp_catalog() -> Result<license::FpCatalogSync, String> {
 }
 
 #[tauri::command]
+async fn account_report_version() -> Result<(), String> {
+    license::report_version().await.map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
 async fn account_buy_premium(codes: Vec<String>) -> Result<license::PremiumPurchase, String> {
     license::buy_premium(codes)
         .await
@@ -1408,6 +1413,7 @@ pub fn run() {
             account_veilo_proxies,
             account_premium_fingerprints,
             account_fp_catalog,
+            account_report_version,
             runtime::engine_builds,
             firefox_builds,
             traffic_open,

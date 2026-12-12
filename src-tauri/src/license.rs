@@ -466,6 +466,21 @@ pub async fn sync_fp_catalog() -> Result<FpCatalogSync> {
     Ok(FpCatalogSync { free_added, free_total: free.len(), premium_dates })
 }
 
+/// Reports this app's version so the admin can see which build each computer runs.
+pub async fn report_version() -> Result<()> {
+    let token = load().token.context("Sign in first")?;
+    reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(15))
+        .build()?
+        .post(format!("{}?action=report_version", fp_base()))
+        .bearer_auth(&token)
+        .json(&serde_json::json!({ "token": token, "app_version": env!("CARGO_PKG_VERSION") }))
+        .send()
+        .await
+        .context("Could not reach veilonow.io")?;
+    Ok(())
+}
+
 /// POSTs a signed-in action and returns its JSON, turning the shop's `error` into an Err.
 async fn authed(action: &str, body: serde_json::Value) -> Result<serde_json::Value> {
     let token = load().token.context("Sign in first")?;
